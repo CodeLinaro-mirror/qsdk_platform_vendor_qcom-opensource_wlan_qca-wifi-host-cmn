@@ -2222,6 +2222,7 @@ enum dp_context_type {
  * @dp_txrx_ppeds_rings_status:
  * @dp_tx_ppeds_inuse_desc:
  * @dp_tx_ppeds_cfg_astidx_cache_mapping:
+ * @dp_tx_release_ds_tx_desc: Release the tx desc to pool
  * @txrx_soc_ppeds_start:
  * @txrx_soc_ppeds_stop:
  * @dp_register_ppeds_interrupts:
@@ -2443,6 +2444,9 @@ struct dp_arch_ops {
 	void (*dp_tx_ppeds_cfg_astidx_cache_mapping)(struct dp_soc *soc,
 						     struct dp_vdev *vdev,
 						     bool peer_map);
+	int (*dp_tx_release_ds_tx_desc)(struct dp_soc *soc,
+					struct dp_tx_desc_s *tx_desc,
+					uint8_t desc_pool_id);
 #endif
 	bool (*ppeds_handle_attached)(struct dp_soc *soc);
 	QDF_STATUS (*txrx_soc_ppeds_start)(struct dp_soc *soc);
