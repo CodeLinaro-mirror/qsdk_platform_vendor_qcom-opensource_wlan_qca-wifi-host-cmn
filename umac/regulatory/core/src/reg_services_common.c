@@ -5928,7 +5928,7 @@ reg_get_320_bonded_channel_state_for_pwrmode(struct wlan_objmgr_pdev *pdev,
 	max_cont_bw = 0;
 	i = 0;
 
-	while (startchan_cfreq <= endchan_cfreq) {
+	while (startchan_cfreq <= bonded_chan_ptr->end_freq) {
 		if (!reg_is_chan_bit_punctured(input_punc_bitmap, i)) {
 			temp_chan_state =
 				reg_get_20mhz_channel_state_based_on_nol(pdev,
