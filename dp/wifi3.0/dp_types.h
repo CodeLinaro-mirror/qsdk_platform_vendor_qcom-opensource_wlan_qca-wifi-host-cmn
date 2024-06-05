@@ -2937,7 +2937,6 @@ struct dp_soc {
 	uint8_t ipa_reo_ctx_lock_required[MAX_REO_DEST_RINGS];
 #endif
 
-#ifdef WLAN_FEATURE_STATS_EXT
 	struct {
 		uint32_t rx_mpdu_received;
 		uint32_t rx_mpdu_missed;
@@ -2945,7 +2944,6 @@ struct dp_soc {
 	qdf_event_t rx_hw_stats_event;
 	qdf_spinlock_t rx_hw_stats_lock;
 	bool is_last_stats_ctx_init;
-#endif /* WLAN_FEATURE_STATS_EXT */
 
 	/* Indicates HTT map/unmap versions*/
 	uint8_t peer_map_unmap_versions;
