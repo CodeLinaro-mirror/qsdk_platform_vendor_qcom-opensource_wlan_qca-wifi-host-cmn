@@ -91,6 +91,7 @@
 #define BW_40_MHZ     40
 
 #define MAX_NUM_PWR_LEVEL 16
+#define MAX_NUM_EIRP_PWR_LEVEL 5
 
 #ifdef CONFIG_REG_CLIENT
 #define MAX_NUM_FCC_RULES 2
