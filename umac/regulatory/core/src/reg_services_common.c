@@ -7904,7 +7904,7 @@ QDF_STATUS reg_get_unspecified_ap_usable(struct wlan_objmgr_pdev *pdev,
 QDF_STATUS
 reg_find_txpower_from_6g_list(qdf_freq_t freq,
 			      struct regulatory_channel *chan_list,
-			      uint16_t *txpower)
+			      int16_t *txpower)
 {
 	enum channel_enum chan_enum;
 
@@ -7950,7 +7950,7 @@ bool reg_is_6g_psd_power(struct wlan_objmgr_pdev *pdev)
 QDF_STATUS
 reg_get_6g_chan_psd_eirp_power(qdf_freq_t freq,
 			       struct regulatory_channel *mas_chan_list,
-			       uint16_t *eirp_psd_power)
+			       int16_t *eirp_psd_power)
 {
 	uint16_t i;
 
@@ -9219,7 +9219,7 @@ reg_get_eirp_from_psd_and_reg_max_eirp(struct wlan_objmgr_pdev *pdev,
 				       struct regulatory_channel *mas_chan_list,
 				       qdf_freq_t freq,
 				       uint16_t bw,
-				       uint16_t *reg_eirp_pwr)
+				       int16_t *reg_eirp_pwr)
 {
 	int16_t eirp_from_psd = 0, psd = 0;
 
@@ -9395,7 +9395,7 @@ static inline bool reg_is_320_opclass(qdf_freq_t freq, uint8_t op_class)
  *
  * Return: EIRP power
  */
-static uint8_t reg_find_eirp_in_afc_eirp_obj(struct wlan_objmgr_pdev *pdev,
+static int16_t reg_find_eirp_in_afc_eirp_obj(struct wlan_objmgr_pdev *pdev,
 					     struct chan_eirp_obj *eirp_obj,
 					     qdf_freq_t freq,
 					     qdf_freq_t cen320,
@@ -9411,7 +9411,6 @@ static uint8_t reg_find_eirp_in_afc_eirp_obj(struct wlan_objmgr_pdev *pdev,
 
 		if (cfi_freq == cen320)
 			return eirp_obj->eirp_power / EIRP_PWR_SCALE;
-
 		return 0;
 	}
 
@@ -9423,7 +9422,6 @@ static uint8_t reg_find_eirp_in_afc_eirp_obj(struct wlan_objmgr_pdev *pdev,
 		if (reg_chan_band_to_freq(pdev, subchannels[k],
 					  BIT(REG_BAND_6G)) == freq)
 			return eirp_obj->eirp_power / EIRP_PWR_SCALE;
-
 	return 0;
 }
 
@@ -9438,7 +9436,7 @@ static uint8_t reg_find_eirp_in_afc_eirp_obj(struct wlan_objmgr_pdev *pdev,
  *
  * Return: EIRP power
  */
-static uint8_t reg_find_eirp_in_afc_chan_obj(struct wlan_objmgr_pdev *pdev,
+static int16_t reg_find_eirp_in_afc_chan_obj(struct wlan_objmgr_pdev *pdev,
 					     struct afc_chan_obj *chan_obj,
 					     qdf_freq_t freq,
 					     qdf_freq_t cen320,
@@ -9450,7 +9448,7 @@ static uint8_t reg_find_eirp_in_afc_chan_obj(struct wlan_objmgr_pdev *pdev,
 		return 0;
 
 	for (j = 0; j < chan_obj->num_chans; j++) {
-		uint8_t afc_eirp;
+		int16_t afc_eirp;
 		struct chan_eirp_obj *eirp_obj = &chan_obj->chan_eirp_info[j];
 
 		afc_eirp = reg_find_eirp_in_afc_eirp_obj(pdev, eirp_obj,
@@ -9602,11 +9600,11 @@ static int16_t reg_get_sp_eirp(struct wlan_objmgr_pdev *pdev,
 			       enum reg_6g_client_type client_type)
 {
 	uint8_t i, op_class = 0, chan_num = 0;
-	int16_t afc_eirp_pwr = 0;
+	int16_t afc_eirp_pwr;
 	struct wlan_regulatory_pdev_priv_obj *pdev_priv_obj;
 	struct regulatory_channel *sp_master_chan_list = NULL;
 	struct reg_fw_afc_power_event *power_info;
-	uint16_t reg_sp_eirp_pwr = 0;
+	int16_t reg_sp_eirp_pwr = 0;
 	bool is_psd;
 
 	pdev_priv_obj = reg_get_pdev_obj(pdev);
@@ -9708,17 +9706,26 @@ static uint8_t reg_get_sp_eirp(struct wlan_objmgr_pdev *pdev,
 static enum reg_6g_ap_type
 reg_get_best_pwr_mode_from_eirp_list(int16_t *eirp_list, uint8_t size)
 {
-	uint8_t max = 0, i;
-	enum reg_6g_ap_type best_pwr_mode = REG_INDOOR_AP;
+        int8_t max = 0;
+        uint8_t i;
+        enum reg_6g_ap_type best_pwr_mode = REG_CURRENT_MAX_AP_TYPE;
 
-	for (i = 0; i < size; i++) {
-		if (eirp_list[i] > max) {
-			max = eirp_list[i];
-			best_pwr_mode = i;
-		}
-	}
+        for (i = 0; i < size; i++) {
+                /* Assuming the eirp = 0 means the mode is not available,
+                 * skip the mode.
+                 * EIRP = 0 may be a valid value. We need to fix this in
+                 * future by setting the min negative value (-128) to
+                 * the channels for which power mode is not available.
+                 */
+                if (!eirp_list[i])
+                        continue;
+                if (eirp_list[i] > max) {
+                        max = eirp_list[i];
+                        best_pwr_mode = i;
+                }
+        }
 
-	return best_pwr_mode;
+        return best_pwr_mode;
 }
 
 int16_t reg_get_eirp_pwr(struct wlan_objmgr_pdev *pdev, qdf_freq_t freq,
