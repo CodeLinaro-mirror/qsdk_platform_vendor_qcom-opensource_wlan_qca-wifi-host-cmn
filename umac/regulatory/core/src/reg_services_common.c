@@ -2891,6 +2891,24 @@ static inline bool BAND_6G_PRESENT(uint8_t band_mask)
 #endif /* CONFIG_BAND_6GHZ */
 
 /**
+ * IS_5GHZ_CHAN_ENABLED() - Check if the 5GHz channel is enabled or disabled.
+ *
+ * @chan: Pointer to the regulatory channel to check.
+ * @treat_nol_as_enabled: Flag to determine whether to treat NOL channels as
+ * disabled or enabled.
+ *
+ * Return: True if the channel is enabled. Else false
+ */
+static inline bool
+IS_5GHZ_CHAN_ENABLED(struct regulatory_channel *chan, bool treat_nol_as_enabled)
+{
+	if (treat_nol_as_enabled)
+		return !reg_is_chan_disabled_and_not_nol(chan);
+
+	return !reg_is_chan_disabled(chan->chan_flags, chan->state);
+}
+
+/**
  * reg_get_band_from_cur_chan_list() - Get channel list and number of channels
  * @pdev: pdev ptr
  * @band_mask: Input bitmap with band set
@@ -2898,6 +2916,8 @@ static inline bool BAND_6G_PRESENT(uint8_t band_mask)
  * @cur_chan_list: Pointer to primary current channel list for non-beaconing
  * entities (STA, p2p client) and secondary channel list for beaconing entities
  * (SAP, p2p GO)
+ * @treat_nol_as_enabled: Flag to determine whether to treat NOL channels as
+ * disabled or enabled.
  *
  * Get the given channel list and number of channels from the current channel
  * list based on input band bitmap.
@@ -2908,15 +2928,15 @@ static uint16_t
 reg_get_band_from_cur_chan_list(struct wlan_objmgr_pdev *pdev,
 				uint8_t band_mask,
 				struct regulatory_channel *channel_list,
-				struct regulatory_channel *cur_chan_list)
+				struct regulatory_channel *cur_chan_list,
+				bool treat_nol_as_enabled)
 {
 	uint16_t i, num_channels = 0;
 
 	if (BAND_2G_PRESENT(band_mask)) {
 		for (i = MIN_24GHZ_CHANNEL; i <= MAX_24GHZ_CHANNEL; i++) {
-			if ((cur_chan_list[i].state != CHANNEL_STATE_DISABLE) &&
-			    !(cur_chan_list[i].chan_flags &
-			      REGULATORY_CHAN_DISABLED)) {
+			if (!reg_is_chan_disabled(cur_chan_list[i].chan_flags,
+						  cur_chan_list[i].state)) {
 				channel_list[num_channels] = cur_chan_list[i];
 				num_channels++;
 			}
@@ -2924,9 +2944,8 @@ reg_get_band_from_cur_chan_list(struct wlan_objmgr_pdev *pdev,
 	}
 	if (BAND_5G_PRESENT(band_mask)) {
 		for (i = BAND_5GHZ_START_CHANNEL; i <= MAX_5GHZ_CHANNEL; i++) {
-			if ((cur_chan_list[i].state != CHANNEL_STATE_DISABLE) &&
-			    !(cur_chan_list[i].chan_flags &
-			      REGULATORY_CHAN_DISABLED)) {
+			if (IS_5GHZ_CHAN_ENABLED(&cur_chan_list[i],
+						 treat_nol_as_enabled)) {
 				channel_list[num_channels] = cur_chan_list[i];
 				num_channels++;
 			}
@@ -2934,9 +2953,8 @@ reg_get_band_from_cur_chan_list(struct wlan_objmgr_pdev *pdev,
 	}
 	if (BAND_6G_PRESENT(band_mask)) {
 		for (i = MIN_6GHZ_CHANNEL; i <= MAX_6GHZ_CHANNEL; i++) {
-			if ((cur_chan_list[i].state != CHANNEL_STATE_DISABLE) &&
-			    !(cur_chan_list[i].chan_flags &
-			      REGULATORY_CHAN_DISABLED)) {
+			if (!reg_is_chan_disabled(cur_chan_list[i].chan_flags,
+						  cur_chan_list[i].state)) {
 				channel_list[num_channels] = cur_chan_list[i];
 				num_channels++;
 			}
@@ -2965,7 +2983,8 @@ reg_get_band_channel_list(struct wlan_objmgr_pdev *pdev,
 	}
 
 	return reg_get_band_from_cur_chan_list(pdev, band_mask, channel_list,
-					       pdev_priv_obj->cur_chan_list);
+					       pdev_priv_obj->cur_chan_list,
+					       false);
 }
 
 #ifdef CONFIG_REG_6G_PWRMODE
@@ -2974,7 +2993,8 @@ reg_get_band_channel_list_for_pwrmode(struct wlan_objmgr_pdev *pdev,
 				      uint8_t band_mask,
 				      struct regulatory_channel *channel_list,
 				      enum supported_6g_pwr_types
-				      in_6g_pwr_mode)
+				      in_6g_pwr_mode,
+				      bool treat_nol_as_enabled)
 {
 	struct wlan_regulatory_pdev_priv_obj *pdev_priv_obj;
 	struct regulatory_channel *reg_chan_list;
@@ -2996,8 +3016,11 @@ reg_get_band_channel_list_for_pwrmode(struct wlan_objmgr_pdev *pdev,
 		goto err;
 	}
 
-	nchan = reg_get_band_from_cur_chan_list(pdev, band_mask, channel_list,
-						reg_chan_list);
+	nchan = reg_get_band_from_cur_chan_list(pdev,
+						band_mask,
+						channel_list,
+						reg_chan_list,
+						treat_nol_as_enabled);
 err:
 	qdf_mem_free(reg_chan_list);
 	return nchan;
@@ -3020,7 +3043,7 @@ reg_get_secondary_band_channel_list(struct wlan_objmgr_pdev *pdev,
 
 	return reg_get_band_from_cur_chan_list(
 				pdev, band_mask, channel_list,
-				pdev_priv_obj->secondary_cur_chan_list);
+				pdev_priv_obj->secondary_cur_chan_list, false);
 }
 #endif
 
@@ -8195,7 +8218,10 @@ reg_get_6g_chan_psd_eirp_power(qdf_freq_t freq,
 
 	for (i = 0; i < NUM_6GHZ_CHANNELS; i++) {
 		if (freq == mas_chan_list[i].center_freq) {
-			*eirp_psd_power = mas_chan_list[i].psd_eirp;
+			/* FW should have sign extended and sent it to HOST.
+			 * Cast it to get the actual negative value.
+			 */
+			*eirp_psd_power = (int8_t)mas_chan_list[i].psd_eirp;
 			return QDF_STATUS_SUCCESS;
 		}
 	}
@@ -9537,28 +9563,64 @@ reg_get_mas_chan_list_for_lookup(struct wlan_objmgr_pdev *pdev,
 }
 
 /**
+ * reg_is_chan_punc() - Validates the input puncture pattern.
+ * @in_punc_pattern: Input puncture pattern
+ * @bw: Channel bandwidth in MHz
+ *
+ * If the in_punc_pattern has none of the subchans punctured, channel
+ * is not considered as punctured. Also, if the input puncture bitmap
+ * is invalid, do not consider the channel as punctured.
+ *
+ * Return: true if channel is punctured, false otherwise.
+ */
+#if defined(WLAN_FEATURE_11BE) && defined(CONFIG_AFC_SUPPORT)
+static bool
+reg_is_chan_punc(uint16_t in_punc_pattern, uint16_t bw)
+{
+	enum phy_ch_width ch_width = reg_find_chwidth_from_bw(bw);
+
+	if (in_punc_pattern == NO_SCHANS_PUNC ||
+	    !reg_is_punc_bitmap_valid(ch_width, in_punc_pattern))
+		return false;
+
+	return true;
+}
+#else
+static inline bool
+reg_is_chan_punc(uint16_t in_punc_pattern, uint16_t bw)
+{
+	return false;
+}
+#endif
+
+/**
  * reg_get_eirp_from_mas_chan_list() -  For the given power mode, using the bandwidth
  * and psd(from master channel entry), calculate an EIRP value. The minimum
  * of calculated EIRP and regulatory max EIRP is returned.
  * @pdev: Pointer to pdev
  * @freq: Frequency in mhz
  * @bw: Bandwidth in mhz
+ * @in_punc_pattern: Puncture pattern
  * @ap_pwr_type: AP Power type
  * @is_client_list_lookup_needed: Boolean to indicate if client list lookup is
  * needed
  * @client_type: Client power type
+ * @is_twice_power: Boolean to indicate if EIRP to be in 0.5 dBm
  *
  * Return: EIRP
  */
 static int16_t
 reg_get_eirp_from_mas_chan_list(struct wlan_objmgr_pdev *pdev, qdf_freq_t freq,
-				uint16_t bw, enum reg_6g_ap_type ap_pwr_type,
+				uint16_t bw, uint16_t in_punc_pattern,
+				enum reg_6g_ap_type ap_pwr_type,
 				bool is_client_list_lookup_needed,
-				enum reg_6g_client_type client_type)
+				enum reg_6g_client_type client_type,
+				bool is_twice_power)
 {
 	bool is_psd;
 	struct regulatory_channel *master_chan_list = NULL;
 	int16_t txpower = 0;
+	uint16_t non_punc_bw = bw;
 
 	reg_get_mas_chan_list_for_lookup(pdev, &master_chan_list, ap_pwr_type,
 					 is_client_list_lookup_needed,
@@ -9570,12 +9632,17 @@ reg_get_eirp_from_mas_chan_list(struct wlan_objmgr_pdev *pdev, qdf_freq_t freq,
 
 	is_psd = reg_is_6g_psd_power(pdev);
 	reg_find_txpower_from_6g_list(freq, master_chan_list, &txpower);
+	if (reg_is_chan_punc(in_punc_pattern, bw))
+		non_punc_bw = reg_find_non_punctured_bw(bw, in_punc_pattern);
 
 	if (is_psd)
 		reg_get_eirp_from_psd_and_reg_max_eirp(pdev,
 						       master_chan_list,
-						       freq, bw,
+						       freq, non_punc_bw,
 						       &txpower);
+
+	if (is_twice_power)
+		return txpower * 2;
 
 	return txpower;
 }
@@ -9616,14 +9683,16 @@ static inline bool reg_is_320_opclass(qdf_freq_t freq, uint8_t op_class)
  * @freq: Frequency in MHz
  * @cen320: 320 MHz band center frequency
  * @op_class: Operating class
+ * @is_twice_power: Boolean to indicate EIRP in 0.5 dBm
  *
  * Return: EIRP power
  */
-static int8_t reg_find_eirp_in_afc_eirp_obj(struct wlan_objmgr_pdev *pdev,
+static int16_t reg_find_eirp_in_afc_eirp_obj(struct wlan_objmgr_pdev *pdev,
 					    struct chan_eirp_obj *eirp_obj,
 					    qdf_freq_t freq,
 					    qdf_freq_t cen320,
-					    uint8_t op_class)
+					    uint8_t op_class,
+					    bool is_twice_power)
 {
 	uint8_t k;
 	uint8_t subchannels[NUM_20_MHZ_CHAN_IN_320_MHZ_CHAN];
@@ -9633,9 +9702,13 @@ static int8_t reg_find_eirp_in_afc_eirp_obj(struct wlan_objmgr_pdev *pdev,
 		qdf_freq_t cfi_freq =
 			reg_compute_6g_center_freq_from_cfi(eirp_obj->cfi);
 
-		if (cfi_freq == cen320)
-			return eirp_obj->eirp_power / EIRP_PWR_SCALE;
-
+	/* FW sends as scaled AFC power value in AFC Power Evenid */
+		if (cfi_freq == cen320) {
+			if (is_twice_power)
+				return eirp_obj->eirp_power;
+			else
+				return eirp_obj->eirp_power / EIRP_PWR_SCALE;
+		}
 		return 0;
 	}
 
@@ -9643,11 +9716,15 @@ static int8_t reg_find_eirp_in_afc_eirp_obj(struct wlan_objmgr_pdev *pdev,
 						 op_class,
 						 subchannels);
 
-	for (k = 0; k < nchans; k++)
+	for (k = 0; k < nchans; k++) {
 		if (reg_chan_band_to_freq(pdev, subchannels[k],
-					  BIT(REG_BAND_6G)) == freq)
-			return eirp_obj->eirp_power / EIRP_PWR_SCALE;
-
+					  BIT(REG_BAND_6G)) == freq) {
+			if (is_twice_power)
+				return eirp_obj->eirp_power;
+			else
+				return eirp_obj->eirp_power / EIRP_PWR_SCALE;
+		}
+	}
 	return 0;
 }
 
@@ -9659,14 +9736,16 @@ static int8_t reg_find_eirp_in_afc_eirp_obj(struct wlan_objmgr_pdev *pdev,
  * @freq: Frequency in MHz
  * @cen320: 320 MHz band center frequency
  * @op_class: Operating class
+ * @is_twice_power: Boolean to indicate EIRP in 0.5 dBm
  *
  * Return: EIRP power
  */
-static int8_t reg_find_eirp_in_afc_chan_obj(struct wlan_objmgr_pdev *pdev,
+static int16_t reg_find_eirp_in_afc_chan_obj(struct wlan_objmgr_pdev *pdev,
 					    struct afc_chan_obj *chan_obj,
 					    qdf_freq_t freq,
 					    qdf_freq_t cen320,
-					    uint8_t op_class)
+					    uint8_t op_class,
+					    bool is_twice_power)
 {
 	uint8_t j;
 
@@ -9674,13 +9753,13 @@ static int8_t reg_find_eirp_in_afc_chan_obj(struct wlan_objmgr_pdev *pdev,
 		return 0;
 
 	for (j = 0; j < chan_obj->num_chans; j++) {
-		int8_t afc_eirp;
+		int16_t afc_eirp;
 		struct chan_eirp_obj *eirp_obj = &chan_obj->chan_eirp_info[j];
 
 		afc_eirp = reg_find_eirp_in_afc_eirp_obj(pdev, eirp_obj,
 							 freq, cen320,
-							 op_class);
-
+							 op_class,
+							 is_twice_power);
 		if (afc_eirp)
 			return afc_eirp;
 	}
@@ -9689,59 +9768,30 @@ static int8_t reg_find_eirp_in_afc_chan_obj(struct wlan_objmgr_pdev *pdev,
 }
 
 /**
- * reg_is_chan_punc() - Validates the input puncture pattern.
- * @in_punc_pattern: Input puncture pattern
- * @bw: Channel bandwidth in MHz
+ * reg_get_twice_eirp_pwr() -  To return EIRP Power represented in 0.5Dbm steps
+ * @afc_eirp_pwr: AFC EIRP Power
+ * @reg_sp_eirp_pwr: Regulatory SP EIRP Power
+ * @is_client_list_lookup_needed: Boolean to indicate if client list lookup is
+ * needed
  *
- * If the in_punc_pattern has none of the subchans punctured, channel
- * is not considered as punctured. Also, if the input puncture bitmap
- * is invalid, do not consider the channel as punctured.
- *
- * Return: true if channel is punctured, false otherwise.
+ * Return: 2 * EIRP
  */
-#ifdef WLAN_FEATURE_11BE
-static bool
-reg_is_chan_punc(uint16_t in_punc_pattern, uint16_t bw)
+static int16_t
+reg_get_twice_eirp_pwr(int16_t afc_eirp_pwr,
+		       int16_t reg_sp_eirp_pwr,
+		       bool is_client_list_lookup_needed)
 {
-	enum phy_ch_width ch_width = reg_find_chwidth_from_bw(bw);
+	int16_t min_eirp_pwr = 0;
 
-	if (in_punc_pattern == NO_SCHANS_PUNC ||
-	    !reg_is_punc_bitmap_valid(ch_width, in_punc_pattern))
-		return false;
+	reg_sp_eirp_pwr *= EIRP_PWR_SCALE;
+	if (is_client_list_lookup_needed)
+		min_eirp_pwr = QDF_MIN(afc_eirp_pwr - SP_AP_AND_CLIENT_POWER_DIFF_IN_SCALE,
+				reg_sp_eirp_pwr);
+	else if (afc_eirp_pwr)
+		min_eirp_pwr = QDF_MIN(afc_eirp_pwr, reg_sp_eirp_pwr);
 
-	return true;
-}
-#else
-static inline bool
-reg_is_chan_punc(uint16_t in_punc_pattern, uint16_t bw)
-{
-	return false;
-}
-#endif
-
-/**
- * reg_find_non_punctured_bw() - Given the input puncture pattern and the
- * total BW of the channel, find the non-punctured bandwidth.
- * @bw: Total bandwidth of the channel
- * @in_punc_pattern: Input puncture pattern
- *
- * Return: non-punctured bw in MHz
- */
-static uint16_t
-reg_find_non_punctured_bw(uint16_t bw,  uint16_t in_punc_pattern)
-{
-	uint8_t num_punc_bw = 0;
-
-	while (in_punc_pattern) {
-		if (in_punc_pattern & 1)
-			++num_punc_bw;
-		in_punc_pattern >>= 1;
-	}
-
-	if (bw <= num_punc_bw * 20)
-		return 0;
-
-	return (bw - num_punc_bw * 20);
+	min_eirp_pwr = (min_eirp_pwr * 2) / EIRP_PWR_SCALE;
+	return min_eirp_pwr;
 }
 
 /**
@@ -9752,7 +9802,10 @@ reg_find_non_punctured_bw(uint16_t bw,  uint16_t in_punc_pattern)
  * @cen320: Center of 320 MHz channel in Mhz
  * @bw: Bandwidth in MHz
  * @in_punc_pattern: Input puncture pattern
+ * @is_client_list_lookup_needed: Bool to indicate if the sp_eirp_pwr is fetched
+ * for client or not.
  * @reg_sp_eirp_pwr: Regulatory defined SP power for the input frequency
+ * @is_twice_power: Boolean to indicate EIRP Power in 0.5 dBm
  *
  * Return: Regulatory and AFC intersected SP power of punctured channel
  */
@@ -9762,7 +9815,9 @@ reg_get_sp_eirp_for_punc_chans(struct wlan_objmgr_pdev *pdev,
 			       qdf_freq_t cen320,
 			       uint16_t bw,
 			       uint16_t in_punc_pattern,
-			       int16_t reg_sp_eirp_pwr)
+			       bool is_client_list_lookup_needed,
+			       int16_t reg_sp_eirp_pwr,
+			       bool is_twice_power)
 {
 	int16_t min_psd = REG_MIN_POWER;
 	int16_t afc_eirp_pwr = REG_MIN_POWER;
@@ -9770,6 +9825,7 @@ reg_get_sp_eirp_for_punc_chans(struct wlan_objmgr_pdev *pdev,
 	struct wlan_lmac_if_reg_tx_ops *reg_tx_ops;
 	struct wlan_objmgr_psoc *psoc;
 	QDF_STATUS status;
+	int16_t min_eirp_pwr = 0;
 
 	psoc = wlan_pdev_get_psoc(pdev);
 
@@ -9804,10 +9860,16 @@ reg_get_sp_eirp_for_punc_chans(struct wlan_objmgr_pdev *pdev,
 		  freq, bw, cen320, in_punc_pattern, reg_sp_eirp_pwr, min_psd,
 		  non_punc_bw, afc_eirp_pwr);
 
-	if (afc_eirp_pwr)
-		return QDF_MIN(afc_eirp_pwr, reg_sp_eirp_pwr);
+	if (is_client_list_lookup_needed)
+		min_eirp_pwr = QDF_MIN(afc_eirp_pwr - SP_AP_AND_CLIENT_POWER_DIFF_IN_DBM,
+				       reg_sp_eirp_pwr);
+	else if (afc_eirp_pwr)
+		min_eirp_pwr = QDF_MIN(afc_eirp_pwr, reg_sp_eirp_pwr);
 
-	return 0;
+	if (is_twice_power)
+		min_eirp_pwr *= 2;
+
+	return min_eirp_pwr;
 }
 
 /**
@@ -9820,6 +9882,7 @@ reg_get_sp_eirp_for_punc_chans(struct wlan_objmgr_pdev *pdev,
  * @is_client_list_lookup_needed: Boolean to indicate if client list lookup is
  * needed
  * @client_type: Client power type
+ * @is_twice_power: Boolean to indicate EIRP Power in 0.5 dBm
  *
  * Return: EIRP
  */
@@ -9828,11 +9891,13 @@ reg_get_sp_eirp_before_afc_resp_rx(struct wlan_objmgr_pdev *pdev,
 				   qdf_freq_t freq,
 				   uint16_t bw,
 				   bool is_client_list_lookup_needed,
-				   enum reg_6g_client_type client_type)
+				   enum reg_6g_client_type client_type,
+				   bool is_twice_power)
 {
 	enum reg_afc_dev_deploy_type reg_afc_dev_type;
 	struct wlan_objmgr_psoc *psoc;
 	uint8_t num_ap_sp_rules, num_ap_vlp_rules;
+	int16_t eirp_pwr = 0;
 
 	psoc = wlan_pdev_get_psoc(pdev);
 
@@ -9849,12 +9914,13 @@ reg_get_sp_eirp_before_afc_resp_rx(struct wlan_objmgr_pdev *pdev,
 
 	if (reg_afc_dev_type == AFC_DEPLOYMENT_OUTDOOR && num_ap_sp_rules &&
 	    !num_ap_vlp_rules)
-		return reg_get_eirp_from_mas_chan_list(pdev, freq, bw,
-						       REG_STANDARD_POWER_AP,
-						       is_client_list_lookup_needed,
-						       client_type);
-	else
-		return 0;
+		eirp_pwr = reg_get_eirp_from_mas_chan_list(pdev, freq, bw,
+						           NO_SCHANS_PUNC,
+							   REG_STANDARD_POWER_AP,
+							   is_client_list_lookup_needed,
+							   client_type,
+							   is_twice_power);
+	return eirp_pwr;
 }
 
 /**
@@ -9869,6 +9935,7 @@ reg_get_sp_eirp_before_afc_resp_rx(struct wlan_objmgr_pdev *pdev,
  * @is_client_list_lookup_needed: Boolean to indicate if client list lookup is
  * needed
  * @client_type: Client power type
+ * @is_twice_power: Boolean to indicate EIRP Power in 0.5dBM steps
  *
  * Return: EIRP
  */
@@ -9878,7 +9945,8 @@ static int16_t reg_get_sp_eirp(struct wlan_objmgr_pdev *pdev,
 			       uint16_t bw,
 			       uint16_t in_punc_pattern,
 			       bool is_client_list_lookup_needed,
-			       enum reg_6g_client_type client_type)
+			       enum reg_6g_client_type client_type,
+			       bool is_twice_power)
 {
 	uint8_t i, op_class = 0, chan_num = 0;
 	int16_t afc_eirp_pwr = 0;
@@ -9898,7 +9966,8 @@ static int16_t reg_get_sp_eirp(struct wlan_objmgr_pdev *pdev,
 	if (!reg_is_afc_power_event_received(pdev))
 		return reg_get_sp_eirp_before_afc_resp_rx(pdev, freq, bw,
 							  is_client_list_lookup_needed,
-							  client_type);
+							  client_type,
+							  is_twice_power);
 
 	reg_get_mas_chan_list_for_lookup(pdev, &sp_master_chan_list,
 					 REG_STANDARD_POWER_AP,
@@ -9919,7 +9988,9 @@ static int16_t reg_get_sp_eirp(struct wlan_objmgr_pdev *pdev,
 		reg_info("Computing SP EIRP with puncturing info");
 		return reg_get_sp_eirp_for_punc_chans(pdev, freq, cen320, bw,
 						      in_punc_pattern,
-						      reg_sp_eirp_pwr);
+						      is_client_list_lookup_needed,
+						      reg_sp_eirp_pwr,
+						      is_twice_power);
 	}
 
 	power_info = pdev_priv_obj->power_info;
@@ -9943,7 +10014,8 @@ static int16_t reg_get_sp_eirp(struct wlan_objmgr_pdev *pdev,
 							     chan_obj,
 							     freq,
 							     cen320,
-							     op_class);
+							     op_class,
+							     is_twice_power);
 		if (afc_eirp_pwr)
 			break;
 	}
@@ -9954,6 +10026,15 @@ static int16_t reg_get_sp_eirp(struct wlan_objmgr_pdev *pdev,
 						       sp_master_chan_list,
 						       freq, bw,
 						       &reg_sp_eirp_pwr);
+
+	if (is_twice_power)
+		return reg_get_twice_eirp_pwr(afc_eirp_pwr,
+					      reg_sp_eirp_pwr,
+					      is_client_list_lookup_needed);
+
+	if (is_client_list_lookup_needed)
+		return QDF_MIN(afc_eirp_pwr - SP_AP_AND_CLIENT_POWER_DIFF_IN_DBM,
+			       reg_sp_eirp_pwr);
 
 	if (afc_eirp_pwr)
 		return QDF_MIN(afc_eirp_pwr, reg_sp_eirp_pwr);
@@ -9967,11 +10048,14 @@ static int8_t reg_get_sp_eirp(struct wlan_objmgr_pdev *pdev,
 			      uint16_t bw,
 			      uint16_t in_punc_pattern,
 			      bool is_client_list_lookup_needed,
-			      enum reg_6g_client_type client_type)
+			      enum reg_6g_client_type client_type,
+			      bool is_twice_power)
 {
-	return reg_get_eirp_from_mas_chan_list(pdev, freq, bw, REG_STANDARD_POWER_AP,
+	return reg_get_eirp_from_mas_chan_list(pdev, freq, bw, in_punc_pattern,
+					       REG_STANDARD_POWER_AP,
 					       is_client_list_lookup_needed,
-					       client_type);
+					       client_type,
+					       is_twice_power);
 }
 #endif
 
@@ -10013,16 +10097,18 @@ int16_t reg_get_eirp_pwr(struct wlan_objmgr_pdev *pdev, qdf_freq_t freq,
 			 uint16_t bw, enum reg_6g_ap_type ap_pwr_type,
 			 uint16_t in_punc_pattern,
 			 bool is_client_list_lookup_needed,
-			 enum reg_6g_client_type client_type)
+			 enum reg_6g_client_type client_type,
+			 bool is_twice_power)
 {
 	if (ap_pwr_type == REG_STANDARD_POWER_AP)
 		return reg_get_sp_eirp(pdev, freq, cen320, bw, in_punc_pattern,
 				       is_client_list_lookup_needed,
-				       client_type);
+				       client_type, is_twice_power);
 
-	return reg_get_eirp_from_mas_chan_list(pdev, freq, bw, ap_pwr_type,
+	return reg_get_eirp_from_mas_chan_list(pdev, freq, bw, in_punc_pattern,
+					       ap_pwr_type,
 					       is_client_list_lookup_needed,
-					       client_type);
+					       client_type, is_twice_power);
 }
 
 enum reg_6g_ap_type reg_get_best_pwr_mode(struct wlan_objmgr_pdev *pdev,
@@ -10040,7 +10126,7 @@ enum reg_6g_ap_type reg_get_best_pwr_mode(struct wlan_objmgr_pdev *pdev,
 				reg_get_eirp_pwr(pdev, freq, cen320, bw,
 						 ap_pwr_type, in_punc_pattern,
 						 false,
-						 REG_MAX_CLIENT_TYPE);
+						 REG_MAX_CLIENT_TYPE, false);
 
 	return reg_get_best_pwr_mode_from_eirp_list(eirp_list,
 						    REG_MAX_SUPP_AP_TYPE + 1);
@@ -10227,6 +10313,78 @@ reg_get_num_afc_freq_obj(struct wlan_objmgr_pdev *pdev, uint8_t *num_freq_obj)
 
 	return QDF_STATUS_SUCCESS;
 }
+
+bool
+reg_validate_freq_in_afc_chan_obj(struct wlan_objmgr_pdev *pdev,
+				  qdf_freq_t primary_freq,
+				  qdf_freq_t center_320,
+				  uint16_t bw)
+{
+	struct wlan_regulatory_pdev_priv_obj *pdev_priv_obj;
+	struct reg_fw_afc_power_event *power_info;
+	uint8_t i, j, op_class = 0, chan_num;
+	const struct bonded_channel_freq *bonded_chan_ptr = NULL;
+	enum phy_ch_width chwidth = reg_find_chwidth_from_bw(bw);
+	qdf_freq_t center_freq;
+
+	pdev_priv_obj = reg_get_pdev_obj(pdev);
+	if (!IS_VALID_PDEV_REG_OBJ(pdev_priv_obj)) {
+		reg_err("reg pdev priv obj is NULL");
+		return false;
+	}
+
+	if (!reg_is_afc_power_event_received(pdev)) {
+		reg_err("afc power event is not received\n");
+		return false;
+	}
+
+	power_info = pdev_priv_obj->power_info;
+	if (!power_info) {
+		reg_err("power_info is NULL");
+		return false;
+	}
+
+	reg_freq_width_to_chan_op_class(pdev,
+					primary_freq,
+					bw,
+					true,
+					BIT(BEHAV_NONE),
+					&op_class,
+					&chan_num);
+
+	if (bw == BW_20_MHZ) {
+		center_freq = primary_freq;
+	} else {
+		bonded_chan_ptr = reg_get_bonded_chan_entry(primary_freq,
+							    chwidth,
+							    center_320);
+		if (bonded_chan_ptr)
+			center_freq = (bonded_chan_ptr->start_freq +
+					bonded_chan_ptr->end_freq) / 2;
+		else
+			return false;
+	}
+
+	for (i = 0; i < power_info->num_chan_objs; i++) {
+		struct afc_chan_obj *chan_obj = &power_info->afc_chan_info[i];
+
+		if (chan_obj->global_opclass != op_class)
+			continue;
+
+		for (j = 0; j < chan_obj->num_chans; j++) {
+			qdf_freq_t cfi_freq;
+			struct chan_eirp_obj *eirp_obj =
+						&chan_obj->chan_eirp_info[j];
+
+			cfi_freq =
+			    reg_compute_6g_center_freq_from_cfi(eirp_obj->cfi);
+			if (cfi_freq == center_freq)
+				return true;
+		}
+	}
+
+	return false;
+}
 #endif
 
 #endif
@@ -10283,5 +10441,24 @@ bool reg_is_dev_supports_80p80(struct wlan_objmgr_pdev *pdev)
 		return reg_tx_ops->is_80p80_supported(pdev);
 
 	return false;
+}
+#endif
+
+#ifdef WLAN_FEATURE_11BE
+uint16_t
+reg_find_non_punctured_bw(uint16_t bw,  uint16_t in_punc_pattern)
+{
+	uint8_t num_punc_bw = 0;
+
+	while (in_punc_pattern) {
+		if (in_punc_pattern & 1)
+			++num_punc_bw;
+		in_punc_pattern >>= 1;
+	}
+
+	if (bw <= num_punc_bw * 20)
+		return 0;
+
+	return (bw - num_punc_bw * 20);
 }
 #endif

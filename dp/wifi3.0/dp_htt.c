@@ -63,6 +63,31 @@
 #define HTT_MASK_UPPER_TIMESTAMP 0xFFFFFFFF00000000
 #define HTT_BKP_STATS_MAX_QUEUE_DEPTH 16
 
+#ifdef HTT_HTC_NO_RECYCLER_ALLOC
+static inline qdf_nbuf_t dp_htt_htc_msg_alloc(qdf_device_t osdev,
+					      qdf_size_t size,
+					      int reserve,
+					      int align, int prio)
+{
+	return qdf_nbuf_alloc_no_recycler(
+			size,
+			reserve,
+			align);
+}
+#else
+static inline qdf_nbuf_t dp_htt_htc_msg_alloc(qdf_device_t osdev,
+					      qdf_size_t size,
+					      int reserve,
+					      int align, int prio)
+{
+	return qdf_nbuf_alloc(
+			osdev,
+			size,
+			reserve,
+			align, prio);
+}
+#endif
+
 struct dp_htt_htc_pkt *
 htt_htc_pkt_alloc(struct htt_soc *soc)
 {
@@ -328,7 +353,7 @@ static int dp_htt_h2t_add_tcl_metadata_ver_v1(struct htt_soc *soc,
 {
 	uint32_t *msg_word;
 
-	*msg = qdf_nbuf_alloc(
+	*msg = dp_htt_htc_msg_alloc(
 		soc->osdev,
 		HTT_MSG_BUF_SIZE(HTT_VER_REQ_BYTES),
 		/* reserve room for the HTC header */
@@ -374,7 +399,7 @@ static int dp_htt_h2t_add_tcl_metadata_ver_v2(struct htt_soc *soc,
 {
 	uint32_t *msg_word;
 
-	*msg = qdf_nbuf_alloc(
+	*msg = dp_htt_htc_msg_alloc(
 		soc->osdev,
 		HTT_MSG_BUF_SIZE(HTT_VER_REQ_BYTES + HTT_TCL_METADATA_VER_SZ),
 		/* reserve room for the HTC header */
@@ -502,10 +527,11 @@ QDF_STATUS htt_h2t_rx_cce_super_rule_setup(struct htt_soc *soc, void *param)
 		return QDF_STATUS_FILT_REQ_ERROR;
 	}
 
-	msg = qdf_nbuf_alloc(soc->osdev,
-			     HTT_MSG_BUF_SIZE(HTT_RX_CCE_SUPER_RULE_SETUP_SZ),
-			     HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING, 4,
-			     true);
+	msg = dp_htt_htc_msg_alloc(
+			soc->osdev,
+			HTT_MSG_BUF_SIZE(HTT_RX_CCE_SUPER_RULE_SETUP_SZ),
+			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING, 4,
+			true);
 	if (!msg) {
 		dp_htt_err("Fail to allocate SUPER_RULE_SETUP msg ");
 		return QDF_STATUS_E_FAILURE;
@@ -626,10 +652,11 @@ QDF_STATUS htt_h2t_tx_super_rule_setup(struct htt_soc *soc, void *param)
 		dp_htt_err("Wrong tx filter count %d", num_filters);
 		return QDF_STATUS_FILT_REQ_ERROR;
 	}
-	msg = qdf_nbuf_alloc(soc->osdev,
-			     HTT_MSG_BUF_SIZE(HTT_TX_LCE_SUPER_RULE_SETUP_SZ),
-			     HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING, 4,
-			     true);
+	msg = dp_htt_htc_msg_alloc(
+			soc->osdev,
+			HTT_MSG_BUF_SIZE(HTT_TX_LCE_SUPER_RULE_SETUP_SZ),
+			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING, 4,
+			true);
 	if (!msg) {
 		dp_htt_err("Fail to allocate TX SUPER_RULE_SETUP msg ");
 		return QDF_STATUS_E_FAILURE;
@@ -758,10 +785,11 @@ int htt_srng_setup(struct htt_soc *soc, int mac_id,
 	/* Sizes should be set in 4-byte words */
 	ring_entry_size = ring_entry_size >> 2;
 
-	htt_msg = qdf_nbuf_alloc(soc->osdev,
-		HTT_MSG_BUF_SIZE(HTT_SRING_SETUP_SZ),
-		/* reserve room for the HTC header */
-		HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING, 4, TRUE);
+	htt_msg = dp_htt_htc_msg_alloc(
+			soc->osdev,
+			HTT_MSG_BUF_SIZE(HTT_SRING_SETUP_SZ),
+			/* reserve room for the HTC header */
+			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING, 4, TRUE);
 	if (!htt_msg) {
 		dp_err("htt_msg alloc failed ring type %d", hal_ring_type);
 		goto fail0;
@@ -1055,13 +1083,14 @@ int htt_h2t_full_mon_cfg(struct htt_soc *htt_soc,
 	uint8_t *htt_logger_bufp;
 	QDF_STATUS status;
 
-	htt_msg = qdf_nbuf_alloc(soc->osdev,
-				 HTT_MSG_BUF_SIZE(
-				 HTT_RX_FULL_MONITOR_MODE_SETUP_SZ),
-				 /* reserve room for the HTC header */
-				 HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING,
-				 4,
-				 TRUE);
+	htt_msg = dp_htt_htc_msg_alloc(
+				soc->osdev,
+				HTT_MSG_BUF_SIZE(
+				HTT_RX_FULL_MONITOR_MODE_SETUP_SZ),
+				/* reserve room for the HTC header */
+				HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING,
+				4,
+				TRUE);
 	if (!htt_msg)
 		return QDF_STATUS_E_FAILURE;
 
@@ -1206,10 +1235,11 @@ int htt_h2t_rx_ring_cfg(struct htt_soc *htt_soc, int pdev_id,
 	int target_pdev_id;
 	QDF_STATUS status;
 
-	htt_msg = qdf_nbuf_alloc(soc->osdev,
-		HTT_MSG_BUF_SIZE(HTT_RX_RING_SELECTION_CFG_SZ),
-	/* reserve room for the HTC header */
-	HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING, 4, TRUE);
+	htt_msg = dp_htt_htc_msg_alloc(
+			soc->osdev,
+			HTT_MSG_BUF_SIZE(HTT_RX_RING_SELECTION_CFG_SZ),
+			/* reserve room for the HTC header */
+			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING, 4, TRUE);
 	if (!htt_msg) {
 		dp_err("htt_msg alloc failed ring type %d", hal_ring_type);
 		goto fail0;
@@ -1945,6 +1975,13 @@ int htt_h2t_rx_ring_cfg(struct htt_soc *htt_soc, int pdev_id,
 	/* "response_required" field should be set if a HTT response message is
 	 * required after setting up the ring.
 	 */
+
+	/* word 22, 23, 24, 25, 26, 27*/
+	msg_word += 2;
+	*msg_word = 0;
+	dp_mon_rx_config_packet_type_subtype(soc->dp_soc, msg_word,
+					     htt_tlv_filter, htt_ring_id);
+
 	pkt = htt_htc_pkt_alloc(soc);
 	if (!pkt) {
 		dp_err("pkt alloc failed, ring_type %d ring_id %d htt_ring_id %d",
@@ -2570,7 +2607,7 @@ dp_h2t_ptqm_migration_msg_send(struct dp_soc *dp_soc, uint16_t vdev_id,
 	QDF_STATUS ret = QDF_STATUS_SUCCESS;
 	bool src_info_valid = false;
 
-	msg = qdf_nbuf_alloc(
+	msg = dp_htt_htc_msg_alloc(
 			soc->osdev,
 			HTT_MSG_BUF_SIZE(sizeof(htt_h2t_primary_link_peer_migrate_resp_t)),
 			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING, 4, TRUE);
@@ -2899,6 +2936,19 @@ static void dp_sawf_mpdu_stats_handler(struct htt_soc *soc,
 {
 	dp_sawf_htt_mpdu_stats_handler(soc, htt_t2h_msg);
 }
+
+/**
+ * dp_sawf_msduq_recfg_ind() - HTT message handler for recfg indication
+ * @soc: soc handle
+ * @msg_word: HTT message nbuf
+ *
+ * Return: QDF_STATUS
+ */
+static QDF_STATUS
+dp_sawf_msduq_recfg_ind(struct htt_soc *soc, uint32_t *msg_word)
+{
+	return dp_htt_sawf_msduq_recfg_ind(soc, msg_word);
+}
 #else
 static void dp_sawf_msduq_map(struct htt_soc *soc, uint32_t *msg_word,
 			      qdf_nbuf_t htt_t2h_msg)
@@ -2910,6 +2960,11 @@ static void dp_sawf_mpdu_stats_handler(struct htt_soc *soc,
 static void dp_sawf_dynamic_ast_update(struct htt_soc *soc, uint32_t *msg_word,
 				       qdf_nbuf_t htt_t2h_msg)
 {}
+static QDF_STATUS
+dp_sawf_msduq_recfg_ind(struct htt_soc *soc, uint32_t *msg_word)
+{
+	return QDF_STATUS_SUCCESS;
+}
 #endif
 
 /**
@@ -3009,6 +3064,17 @@ dp_get_srng_ring_state_from_hal(struct dp_soc *soc,
 }
 
 #ifdef QCA_MONITOR_PKT_SUPPORT
+static inline bool dp_validate_ring_num(int ring_num)
+{
+	if (dp_assert_always_internal(ring_num < DP_MAX_SRNGS)) {
+		dp_err("Ring number %d crossed max rings %d",
+						ring_num, DP_MAX_SRNGS);
+		return true;
+	}
+
+	return false;
+}
+
 static void
 dp_queue_mon_ring_stats(struct dp_pdev *pdev,
 			int lmac_id, uint32_t *num_srng,
@@ -3025,7 +3091,8 @@ dp_queue_mon_ring_stats(struct dp_pdev *pdev,
 
 		if (status == QDF_STATUS_SUCCESS) {
 			++(*num_srng);
-			qdf_assert_always(*num_srng < DP_MAX_SRNGS);
+			if (dp_validate_ring_num(*num_srng))
+				return;
 		}
 
 		status = dp_get_srng_ring_state_from_hal
@@ -3036,7 +3103,8 @@ dp_queue_mon_ring_stats(struct dp_pdev *pdev,
 
 		if (status == QDF_STATUS_SUCCESS) {
 			++(*num_srng);
-			qdf_assert_always(*num_srng < DP_MAX_SRNGS);
+			if (dp_validate_ring_num(*num_srng))
+				return;
 		}
 
 		status = dp_get_srng_ring_state_from_hal
@@ -3048,17 +3116,24 @@ dp_queue_mon_ring_stats(struct dp_pdev *pdev,
 		if (status == QDF_STATUS_SUCCESS) {
 			++(*num_srng);
 			qdf_assert_always(*num_srng < DP_MAX_SRNGS);
+			if (dp_validate_ring_num(*num_srng))
+				return;
 		}
 	}
 }
-#else
-static void
+#else /* !QCA_MONITOR_PKT_SUPPORT */
+static inline bool dp_validate_ring_num(int ring_num)
+{
+	return false;
+}
+
+static inline void
 dp_queue_mon_ring_stats(struct dp_pdev *pdev,
 			int lmac_id, uint32_t *num_srng,
 			struct dp_soc_srngs_state *soc_srngs_state)
 {
 }
-#endif
+#endif /* QCA_MONITOR_PKT_SUPPORT */
 
 #ifndef WLAN_DP_DISABLE_TCL_CMD_CRED_SRNG
 static inline QDF_STATUS
@@ -3128,7 +3203,8 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 	if (status == QDF_STATUS_SUCCESS) {
 		j++;
-		qdf_assert_always(j < DP_MAX_SRNGS);
+		if (dp_validate_ring_num(j))
+			return;
 	}
 
 	status = dp_get_srng_ring_state_from_hal
@@ -3139,7 +3215,8 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 	if (status == QDF_STATUS_SUCCESS) {
 		j++;
-		qdf_assert_always(j < DP_MAX_SRNGS);
+		if (dp_validate_ring_num(j))
+			return;
 	}
 
 	status = dp_get_srng_ring_state_from_hal
@@ -3150,7 +3227,8 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 	if (status == QDF_STATUS_SUCCESS) {
 		j++;
-		qdf_assert_always(j < DP_MAX_SRNGS);
+		if (dp_validate_ring_num(j))
+			return;
 	}
 
 	status = dp_get_srng_ring_state_from_hal
@@ -3161,7 +3239,8 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 	if (status == QDF_STATUS_SUCCESS) {
 		j++;
-		qdf_assert_always(j < DP_MAX_SRNGS);
+		if (dp_validate_ring_num(j))
+			return;
 	}
 
 	status = dp_get_srng_ring_state_from_hal
@@ -3172,21 +3251,24 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 	if (status == QDF_STATUS_SUCCESS) {
 		j++;
-		qdf_assert_always(j < DP_MAX_SRNGS);
+		if (dp_validate_ring_num(j))
+			return;
 	}
 
 	status = dp_get_tcl_cmd_cred_ring_state_from_hal
 				(pdev, &soc_srngs_state->ring_state[j]);
 	if (status == QDF_STATUS_SUCCESS) {
 		j++;
-		qdf_assert_always(j < DP_MAX_SRNGS);
+		if (dp_validate_ring_num(j))
+			return;
 	}
 
 	status = dp_get_tcl_status_ring_state_from_hal
 				(pdev, &soc_srngs_state->ring_state[j]);
 	if (status == QDF_STATUS_SUCCESS) {
 		j++;
-		qdf_assert_always(j < DP_MAX_SRNGS);
+		if (dp_validate_ring_num(j))
+			return;
 	}
 
 	status = dp_get_srng_ring_state_from_hal
@@ -3197,7 +3279,8 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 	if (status == QDF_STATUS_SUCCESS) {
 		j++;
-		qdf_assert_always(j < DP_MAX_SRNGS);
+		if (dp_validate_ring_num(j))
+			return;
 	}
 
 	for (i = 0; i < MAX_REO_DEST_RINGS; i++) {
@@ -3209,7 +3292,8 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 		if (status == QDF_STATUS_SUCCESS) {
 			j++;
-			qdf_assert_always(j < DP_MAX_SRNGS);
+			if (dp_validate_ring_num(j))
+				break;
 		}
 	}
 
@@ -3222,7 +3306,8 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 		if (status == QDF_STATUS_SUCCESS) {
 			j++;
-			qdf_assert_always(j < DP_MAX_SRNGS);
+			if (dp_validate_ring_num(j))
+				break;
 		}
 	}
 
@@ -3235,7 +3320,8 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 		if (status == QDF_STATUS_SUCCESS) {
 			j++;
-			qdf_assert_always(j < DP_MAX_SRNGS);
+			if (dp_validate_ring_num(j))
+				break;
 		}
 	}
 
@@ -3249,18 +3335,20 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 	if (status == QDF_STATUS_SUCCESS) {
 		j++;
-		qdf_assert_always(j < DP_MAX_SRNGS);
+		if (dp_validate_ring_num(j))
+			return;
 	}
 
 	status = dp_get_srng_ring_state_from_hal
 				(pdev->soc, pdev,
-				 &pdev->rx_refill_buf_ring2,
+				 &pdev->soc->rx_refill_buf_ring2,
 				 RXDMA_BUF,
 				 &soc_srngs_state->ring_state[j]);
 
 	if (status == QDF_STATUS_SUCCESS) {
 		j++;
-		qdf_assert_always(j < DP_MAX_SRNGS);
+		if (dp_validate_ring_num(j))
+			return;
 	}
 
 
@@ -3273,7 +3361,8 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 		if (status == QDF_STATUS_SUCCESS) {
 			j++;
-			qdf_assert_always(j < DP_MAX_SRNGS);
+			if (dp_validate_ring_num(j))
+				break;
 		}
 	}
 
@@ -3294,7 +3383,8 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 		if (status == QDF_STATUS_SUCCESS) {
 			j++;
-			qdf_assert_always(j < DP_MAX_SRNGS);
+			if (dp_validate_ring_num(j))
+				break;
 		}
 	}
 
@@ -3311,7 +3401,8 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 		if (status == QDF_STATUS_SUCCESS) {
 			j++;
-			qdf_assert_always(j < DP_MAX_SRNGS);
+			if (dp_validate_ring_num(j))
+				break;
 		}
 	}
 	soc_srngs_state->max_ring_id = j;
@@ -3322,11 +3413,12 @@ static void dp_queue_ring_stats(struct dp_pdev *pdev)
 
 	if (pdev->bkp_stats.queue_depth >= HTT_BKP_STATS_MAX_QUEUE_DEPTH) {
 		drop_srngs_state = TAILQ_FIRST(&pdev->bkp_stats.list);
-		qdf_assert_always(drop_srngs_state);
-		TAILQ_REMOVE(&pdev->bkp_stats.list, drop_srngs_state,
-			     list_elem);
-		qdf_mem_free(drop_srngs_state);
-		pdev->bkp_stats.queue_depth--;
+		if (!dp_assert_always_internal(drop_srngs_state)) {
+			TAILQ_REMOVE(&pdev->bkp_stats.list, drop_srngs_state,
+					list_elem);
+			qdf_mem_free(drop_srngs_state);
+			pdev->bkp_stats.queue_depth--;
+		}
 	}
 
 	pdev->bkp_stats.queue_depth++;
@@ -4009,9 +4101,10 @@ dp_h2t_tx_latency_stats_cfg_msg_send(struct dp_soc *dp_soc, uint16_t vdev_id,
 		return QDF_STATUS_E_INVAL;
 
 	size = sizeof(struct htt_h2t_tx_latency_stats_cfg);
-	msg = qdf_nbuf_alloc(soc->osdev, HTT_MSG_BUF_SIZE(size),
-			     HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING,
-			     4, TRUE);
+	msg = dp_htt_htc_msg_alloc(
+			soc->osdev, HTT_MSG_BUF_SIZE(size),
+			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING,
+			4, TRUE);
 	if (!msg)
 		return QDF_STATUS_E_NOMEM;
 
@@ -4657,6 +4750,11 @@ void dp_htt_t2h_msg_handler(void *context, HTC_PACKET *pkt)
 		dp_htt_tx_latency_stats_handler(soc, htt_t2h_msg);
 		break;
 	}
+	case HTT_T2H_MSG_TYPE_SDWF_MSDUQ_CFG_IND:
+	{
+		dp_sawf_msduq_recfg_ind(soc, msg_word);
+		break;
+	}
 	default:
 		break;
 	};
@@ -4837,7 +4935,7 @@ QDF_STATUS dp_h2t_ext_stats_msg_send(struct dp_pdev *pdev,
 	int target_pdev_id;
 	QDF_STATUS status;
 
-	msg = qdf_nbuf_alloc(
+	msg = dp_htt_htc_msg_alloc(
 			soc->osdev,
 			HTT_MSG_BUF_SIZE(HTT_H2T_EXT_STATS_REQ_MSG_SZ),
 			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING, 4, TRUE);
@@ -4964,7 +5062,7 @@ QDF_STATUS dp_h2t_hw_vdev_stats_config_send(struct dp_soc *dpsoc,
 	uint32_t bitmask;
 	int target_pdev_id;
 
-	msg = qdf_nbuf_alloc(
+	msg = dp_htt_htc_msg_alloc(
 			soc->osdev,
 			HTT_MSG_BUF_SIZE(sizeof(struct htt_h2t_vdevs_txrx_stats_cfg)),
 			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING, 4, true);
@@ -5091,7 +5189,7 @@ QDF_STATUS dp_h2t_3tuple_config_send(struct dp_pdev *pdev,
 	int mac_for_pdev;
 	int target_pdev_id;
 
-	msg = qdf_nbuf_alloc(
+	msg = dp_htt_htc_msg_alloc(
 			soc->osdev,
 			HTT_MSG_BUF_SIZE(HTT_3_TUPLE_HASH_CFG_REQ_BYTES),
 			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING, 4, TRUE);
@@ -5170,7 +5268,7 @@ QDF_STATUS dp_h2t_cfg_stats_msg_send(struct dp_pdev *pdev,
 	uint8_t pdev_mask;
 	QDF_STATUS status;
 
-	msg = qdf_nbuf_alloc(
+	msg = dp_htt_htc_msg_alloc(
 			soc->osdev,
 			HTT_MSG_BUF_SIZE(HTT_H2T_PPDU_STATS_CFG_MSG_SZ),
 			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING, 4, true);
@@ -5294,7 +5392,7 @@ dp_htt_rx_flow_fst_setup(struct dp_pdev *pdev,
 	u_int32_t *key;
 	QDF_STATUS status;
 
-	msg = qdf_nbuf_alloc(
+	msg = dp_htt_htc_msg_alloc(
 		soc->osdev,
 		HTT_MSG_BUF_SIZE(sizeof(struct htt_h2t_msg_rx_fse_setup_t)),
 		/* reserve room for the HTC header */
@@ -5428,7 +5526,7 @@ dp_htt_rx_flow_fse_operation(struct dp_pdev *pdev,
 	uint8_t *htt_logger_bufp;
 	QDF_STATUS status;
 
-	msg = qdf_nbuf_alloc(
+	msg = dp_htt_htc_msg_alloc(
 		soc->osdev,
 		HTT_MSG_BUF_SIZE(sizeof(struct htt_h2t_msg_rx_fse_operation_t)),
 		/* reserve room for the HTC header */
@@ -5579,12 +5677,13 @@ dp_htt_rx_fisa_config(struct dp_pdev *pdev,
 
 	len = HTT_MSG_BUF_SIZE(sizeof(struct htt_h2t_msg_type_fisa_config_t));
 
-	msg = qdf_nbuf_alloc(soc->osdev,
-			     len,
-			     /* reserve room for the HTC header */
-			     HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING,
-			     4,
-			     TRUE);
+	msg = dp_htt_htc_msg_alloc(
+			soc->osdev,
+			len,
+			/* reserve room for the HTC header */
+			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING,
+			4,
+			TRUE);
 	if (!msg)
 		return QDF_STATUS_E_NOMEM;
 
@@ -5681,12 +5780,13 @@ dp_htt_rxdma_rxole_ppe_cfg_set(struct dp_soc *soc,
 	len = HTT_MSG_BUF_SIZE(
 	      sizeof(struct htt_h2t_msg_type_rxdma_rxole_ppe_cfg_t));
 
-	msg = qdf_nbuf_alloc(soc->osdev,
-			     len,
-			     /* reserve room for the HTC header */
-			     HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING,
-			     4,
-			     TRUE);
+	msg = dp_htt_htc_msg_alloc(
+			soc->osdev,
+			len,
+			/* reserve room for the HTC header */
+			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING,
+			4,
+			TRUE);
 	if (!msg)
 		return QDF_STATUS_E_NOMEM;
 
@@ -5885,12 +5985,13 @@ QDF_STATUS dp_htt_umac_reset_send_setup_cmd(
 	len = HTT_MSG_BUF_SIZE(
 		HTT_H2T_UMAC_HANG_RECOVERY_PREREQUISITE_SETUP_BYTES);
 
-	msg = qdf_nbuf_alloc(soc->osdev,
-			     len,
-			     /* reserve room for the HTC header */
-			     HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING,
-			     4,
-			     TRUE);
+	msg = dp_htt_htc_msg_alloc(
+			soc->osdev,
+			len,
+			/* reserve room for the HTC header */
+			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING,
+			4,
+			TRUE);
 	if (!msg)
 		return QDF_STATUS_E_NOMEM;
 
@@ -5986,12 +6087,13 @@ QDF_STATUS dp_htt_umac_reset_send_start_pre_reset_cmd(
 	len = HTT_MSG_BUF_SIZE(
 		HTT_H2T_UMAC_HANG_RECOVERY_START_PRE_RESET_BYTES);
 
-	msg = qdf_nbuf_alloc(soc->osdev,
-			     len,
-			     /* reserve room for the HTC header */
-			     HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING,
-			     4,
-			     TRUE);
+	msg = dp_htt_htc_msg_alloc(
+			soc->osdev,
+			len,
+			/* reserve room for the HTC header */
+			HTC_HEADER_LEN + HTC_HDR_ALIGNMENT_PADDING,
+			4,
+			TRUE);
 	if (!msg)
 		return QDF_STATUS_E_NOMEM;
 

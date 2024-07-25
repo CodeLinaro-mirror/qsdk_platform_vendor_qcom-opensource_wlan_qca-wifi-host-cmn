@@ -111,7 +111,9 @@ bool dp_rx_mcast_echo_check(struct dp_soc *soc,
 		    (sa_idx >= wlan_cfg_get_max_ast_idx(soc->wlan_cfg_ctx))) {
 			QDF_TRACE(QDF_MODULE_ID_TXRX, QDF_TRACE_LEVEL_ERROR,
 				  "invalid sa_idx: %d", sa_idx);
-			qdf_assert_always(0);
+			if (dp_assert_always_internal_stat(0, soc,
+						rx.err.mec_drop_sa_invld))
+				goto drop;
 		}
 
 		qdf_spin_lock_bh(&soc->ast_lock);
@@ -835,7 +837,8 @@ free_nbuf:
 }
 
 #if defined(QCA_WIFI_QCA6390) || defined(QCA_WIFI_QCA6490) || \
-    defined(QCA_WIFI_QCA6750) || defined(QCA_WIFI_KIWI)
+    defined(QCA_WIFI_QCA6750) || defined(QCA_WIFI_KIWI) || \
+    defined(QCA_WIFI_WCN7750) || defined(QCA_WIFI_QCC2072)
 bool
 dp_rx_null_q_handle_invalid_peer_id_exception(struct dp_soc *soc,
 					      uint8_t pool_id,
@@ -908,7 +911,8 @@ dp_rx_deliver_to_osif_stack(struct dp_soc *soc,
 			    qdf_nbuf_t tail,
 			    bool is_eapol)
 {
-	if (is_eapol && soc->eapol_over_control_port)
+	if (is_eapol && soc->eapol_over_control_port &&
+	    !vdev->eapol_over_control_port_disable)
 		dp_rx_eapol_deliver_to_stack(soc, vdev, txrx_peer, nbuf, NULL);
 	else
 		dp_rx_deliver_to_stack(soc, vdev, txrx_peer, nbuf, NULL);
@@ -927,16 +931,23 @@ dp_rx_deliver_to_osif_stack(struct dp_soc *soc,
 #endif
 
 #ifdef WLAN_FEATURE_11BE_MLO
-int dp_rx_err_match_dhost(qdf_ether_header_t *eh, struct dp_vdev *vdev)
+int dp_rx_err_match_dhost(qdf_ether_header_t *eh, struct dp_vdev *vdev,
+			  bool is_ml)
 {
-	return ((qdf_mem_cmp(eh->ether_dhost, &vdev->mac_addr.raw[0],
-			     QDF_MAC_ADDR_SIZE) == 0) ||
-		(qdf_mem_cmp(eh->ether_dhost, &vdev->mld_mac_addr.raw[0],
-			     QDF_MAC_ADDR_SIZE) == 0));
+	if (is_ml)
+		return ((qdf_mem_cmp(eh->ether_dhost,
+				     &vdev->mld_mac_addr.raw[0],
+				     QDF_MAC_ADDR_SIZE) == 0) ||
+			(qdf_mem_cmp(eh->ether_dhost, &vdev->mac_addr.raw[0],
+				     QDF_MAC_ADDR_SIZE) == 0));
+	else
+		return (qdf_mem_cmp(eh->ether_dhost, &vdev->mac_addr.raw[0],
+				    QDF_MAC_ADDR_SIZE) == 0);
 }
 
 #else
-int dp_rx_err_match_dhost(qdf_ether_header_t *eh, struct dp_vdev *vdev)
+int dp_rx_err_match_dhost(qdf_ether_header_t *eh, struct dp_vdev *vdev,
+			  bool is_ml)
 {
 	return (qdf_mem_cmp(eh->ether_dhost, &vdev->mac_addr.raw[0],
 			    QDF_MAC_ADDR_SIZE) == 0);
@@ -992,7 +1003,7 @@ dp_rx_err_populate_mpdu_desc_info(struct dp_soc *soc, qdf_nbuf_t nbuf,
 	if (first_msdu_in_mpdu_processed) {
 		/*
 		 * This is the 2nd indication of first_msdu in the same mpdu.
-		 * Skip re-parsing the mdpu_desc_info and use the cached one,
+		 * Skip re-parsing the mpdu_desc_info and use the cached one,
 		 * since this msdu is most probably from the current mpdu
 		 * which is being processed
 		 */
@@ -1806,7 +1817,7 @@ dp_rx_err_route_hdl(struct dp_soc *soc, qdf_nbuf_t nbuf,
 	if (is_eapol || qdf_nbuf_is_ipv4_wapi_pkt(nbuf)) {
 		qdf_ether_header_t *eh =
 			(qdf_ether_header_t *)qdf_nbuf_data(nbuf);
-		if (dp_rx_err_match_dhost(eh, vdev)) {
+		if (dp_rx_err_match_dhost(eh, vdev, txrx_peer->is_mld_peer)) {
 			DP_STATS_INC_PKT(vdev, rx_i.routed_eapol_pkt, 1,
 					 qdf_nbuf_len(nbuf));
 
@@ -1973,6 +1984,8 @@ static int dp_rx_err_handle_msdu_buf(struct dp_soc *soc,
 
 	pdev = dp_get_pdev_for_lmac_id(soc, rx_desc->pool_id);
 	lmac_id = rx_desc->pool_id;
+	if (!pdev)
+		goto assert_return;
 	dp_rx_add_to_free_desc_list(&pdev->free_list_head,
 				    &pdev->free_list_tail,
 				    rx_desc);
@@ -2144,6 +2157,8 @@ dp_rx_err_process(struct dp_intr *int_ctx, struct dp_soc *soc,
 	uint16_t peer_id;
 	struct dp_txrx_peer *txrx_peer = NULL;
 	dp_txrx_ref_handle txrx_ref_handle = NULL;
+	uint32_t num_pending, num_entries;
+	bool near_full;
 
 	/* Debug -- Remove later */
 	qdf_assert(soc && hal_ring_hdl);
@@ -2152,7 +2167,9 @@ dp_rx_err_process(struct dp_intr *int_ctx, struct dp_soc *soc,
 
 	/* Debug -- Remove later */
 	qdf_assert(hal_soc);
+	num_entries = hal_srng_get_num_entries(hal_soc, hal_ring_hdl);
 
+more_data:
 	if (qdf_unlikely(dp_srng_access_start(int_ctx, soc, hal_ring_hdl))) {
 
 		/* TODO */
@@ -2440,13 +2457,39 @@ done:
 			dp_rxdma_srng = &soc->rx_refill_buf_ring[mac_id];
 			rx_desc_pool = &soc->rx_desc_buf[mac_id];
 
-			dp_rx_buffers_replenish(soc, mac_id, dp_rxdma_srng,
-						rx_desc_pool,
-						rx_bufs_reaped[mac_id],
-						&dp_pdev->free_list_head,
-						&dp_pdev->free_list_tail,
-						false);
-			rx_bufs_used += rx_bufs_reaped[mac_id];
+			if (dp_pdev) {
+				dp_rx_buffers_replenish(soc, mac_id, dp_rxdma_srng,
+							rx_desc_pool,
+							rx_bufs_reaped[mac_id],
+							&dp_pdev->free_list_head,
+							&dp_pdev->free_list_tail,
+							false);
+				rx_bufs_used += rx_bufs_reaped[mac_id];
+			}
+		}
+		rx_bufs_reaped[mac_id] = 0;
+	}
+
+	if (dp_rx_enable_eol_data_check(soc) && rx_bufs_used) {
+		if (quota) {
+			num_pending =
+				dp_rx_srng_get_num_pending(hal_soc,
+							   hal_ring_hdl,
+							   num_entries,
+							   &near_full);
+
+			if (num_pending) {
+				DP_STATS_INC(soc, rx.err.hp_oos2, 1);
+
+				if (!hif_exec_should_yield(soc->hif_handle,
+							   int_ctx->dp_intr_id))
+					goto more_data;
+
+				if (qdf_unlikely(near_full)) {
+					DP_STATS_INC(soc, rx.err.near_full, 1);
+					goto more_data;
+				}
+			}
 		}
 	}
 
@@ -2917,6 +2960,10 @@ dp_rx_wbm_err_process(struct dp_intr *int_ctx, struct dp_soc *soc,
 					dp_rx_nbuf_free(nbuf);
 					break;
 				case HAL_RXDMA_AMSDU_ADDR_MISMATCH:
+					if (!txrx_peer) {
+						dp_rx_nbuf_free(nbuf);
+						break;
+					}
 					/* WAR for ME6 - IPQ9574-QCN9224 */
 					pool_id = wbm_err.info_bit.pool_id;
 					tlv_hdr = rx_tlv_hdr;
@@ -2956,7 +3003,7 @@ dp_rx_wbm_err_process(struct dp_intr *int_ctx, struct dp_soc *soc,
 				dp_rx_nbuf_free(nbuf);
 			} else {
 				/* should not enter here */
-				dp_err("invalid rxdma push reason %u, wbm_err 0x%lx",
+				dp_err("invalid rxdma push reason %u, wbm_err 0x%x",
 				       wbm_err.info_bit.rxdma_psh_rsn,
 				       wbm_err.info);
 				dp_rx_nbuf_free(nbuf);

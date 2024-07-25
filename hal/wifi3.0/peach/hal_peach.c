@@ -155,7 +155,7 @@ static void hal_rx_dump_msdu_end_tlv_peach(void *msduend,
 				(struct rx_msdu_end_compact *)msduend;
 
 	__QDF_TRACE_RL(dbg_level, QDF_MODULE_ID_HAL,
-			"rx_msdu_end tlv (1/5)- "
+			"rx_msdu_end tlv (1/7)- "
 			"rxpcu_mpdu_filter_in_category :%x "
 			"sw_frame_group_id :%x "
 			"reserved_0 :%x "
@@ -186,7 +186,7 @@ static void hal_rx_dump_msdu_end_tlv_peach(void *msduend,
 			msdu_end->l3_type);
 
 	__QDF_TRACE_RL(dbg_level, QDF_MODULE_ID_HAL,
-			"rx_msdu_end tlv (2/5)- "
+			"rx_msdu_end tlv (2/7)- "
 			"sa_sw_peer_id :%x "
 			"sa_idx_timeout :%x "
 			"da_idx_timeout :%x "
@@ -219,7 +219,7 @@ static void hal_rx_dump_msdu_end_tlv_peach(void *msduend,
 			msdu_end->da_idx_or_sw_peer_id);
 
 	__QDF_TRACE_RL(dbg_level, QDF_MODULE_ID_HAL,
-			"rx_msdu_end tlv (3/5)- "
+			"rx_msdu_end tlv (3/7)- "
 			"msdu_drop :%x "
 			"reo_destination_indication :%x "
 			"flow_idx :%x "
@@ -262,7 +262,7 @@ static void hal_rx_dump_msdu_end_tlv_peach(void *msduend,
 			msdu_end->cumulative_ip_length);
 
 	__QDF_TRACE_RL(dbg_level, QDF_MODULE_ID_HAL,
-			"rx_msdu_end tlv (4/5)- "
+			"rx_msdu_end tlv (4/7)- "
 			"msdu_length :%x "
 			"stbc :%x "
 			"ipsec_esp :%x "
@@ -284,16 +284,7 @@ static void hal_rx_dump_msdu_end_tlv_peach(void *msduend,
 			"tcp_udp_header_valid :%x "
 			"mesh_control_present :%x "
 			"ldpc :%x "
-			"ip4_protocol_ip6_next_header :%x "
-			"user_rssi :%x "
-			"pkt_type :%x "
-			"sgi :%x "
-			"rate_mcs :%x "
-			"receive_bandwidth :%x "
-			"reception_type :%x "
-			"mimo_ss_bitmap :%x "
-			"msdu_done_copy :%x "
-			"flow_id_toeplitz :%x",
+			"ip4_protocol_ip6_next_header :%x ",
 			msdu_end->msdu_length,
 			msdu_end->stbc,
 			msdu_end->ipsec_esp,
@@ -315,7 +306,25 @@ static void hal_rx_dump_msdu_end_tlv_peach(void *msduend,
 			msdu_end->tcp_udp_header_valid,
 			msdu_end->mesh_control_present,
 			msdu_end->ldpc,
-			msdu_end->ip4_protocol_ip6_next_header,
+			msdu_end->ip4_protocol_ip6_next_header);
+
+	__QDF_TRACE_RL(dbg_level, QDF_MODULE_ID_HAL,
+			"rx_msdu_end tlv (5/7)- "
+			"user_rssi :%x "
+			"pkt_type :%x "
+			"sgi :%x "
+			"rate_mcs :%x "
+			"receive_bandwidth :%x "
+			"reception_type :%x "
+			"mimo_ss_bitmap :%x "
+			"msdu_done_copy :%x "
+			"flow_id_toeplitz :%x"
+			"first_mpdu :%x "
+			"reserved_30a :%x "
+			"mcast_bcast :%x "
+			"ast_index_not_found :%x "
+			"ast_index_timeout :%x "
+			"power_mgmt :%x ",
 			msdu_end->user_rssi,
 			msdu_end->pkt_type,
 			msdu_end->sgi,
@@ -324,16 +333,16 @@ static void hal_rx_dump_msdu_end_tlv_peach(void *msduend,
 			msdu_end->reception_type,
 			msdu_end->mimo_ss_bitmap,
 			msdu_end->msdu_done_copy,
-			msdu_end->flow_id_toeplitz);
+			msdu_end->flow_id_toeplitz,
+			msdu_end->first_mpdu,
+			msdu_end->reserved_30a,
+			msdu_end->mcast_bcast,
+			msdu_end->ast_index_not_found,
+			msdu_end->ast_index_timeout,
+			msdu_end->power_mgmt);
 
 	__QDF_TRACE_RL(dbg_level, QDF_MODULE_ID_HAL,
-			"rx_msdu_end tlv (5/5)- "
-			"first_mpdu :%x "
-			"reserved_30a :%x "
-			"mcast_bcast :%x "
-			"ast_index_not_found :%x "
-			"ast_index_timeout :%x "
-			"power_mgmt :%x "
+			"rx_msdu_end tlv (6/7)- "
 			"non_qos :%x "
 			"null_data :%x "
 			"mgmt_type :%x "
@@ -350,27 +359,7 @@ static void hal_rx_dump_msdu_end_tlv_peach(void *msduend,
 			"ip_chksum_fail :%x "
 			"sa_idx_invalid :%x "
 			"da_idx_invalid :%x "
-			"amsdu_addr_mismatch :%x "
-			"rx_in_tx_decrypt_byp :%x "
-			"encrypt_required :%x "
-			"directed :%x "
-			"buffer_fragment :%x "
-			"mpdu_length_err :%x "
-			"tkip_mic_err :%x "
-			"decrypt_err :%x "
-			"unencrypted_frame_err :%x "
-			"fcs_err :%x "
-			"reserved_31a :%x "
-			"decrypt_status_code :%x "
-			"rx_bitmap_not_updated :%x "
-			"reserved_31b :%x "
-			"msdu_done :%x",
-			msdu_end->first_mpdu,
-			msdu_end->reserved_30a,
-			msdu_end->mcast_bcast,
-			msdu_end->ast_index_not_found,
-			msdu_end->ast_index_timeout,
-			msdu_end->power_mgmt,
+			"amsdu_addr_mismatch :%x ",
 			msdu_end->non_qos,
 			msdu_end->null_data,
 			msdu_end->mgmt_type,
@@ -387,7 +376,24 @@ static void hal_rx_dump_msdu_end_tlv_peach(void *msduend,
 			msdu_end->ip_chksum_fail,
 			msdu_end->sa_idx_invalid,
 			msdu_end->da_idx_invalid,
-			msdu_end->amsdu_addr_mismatch,
+			msdu_end->amsdu_addr_mismatch);
+
+	__QDF_TRACE_RL(dbg_level, QDF_MODULE_ID_HAL,
+			"rx_msdu_end tlv (7/7)- "
+			"rx_in_tx_decrypt_byp :%x "
+			"encrypt_required :%x "
+			"directed :%x "
+			"buffer_fragment :%x "
+			"mpdu_length_err :%x "
+			"tkip_mic_err :%x "
+			"decrypt_err :%x "
+			"unencrypted_frame_err :%x "
+			"fcs_err :%x "
+			"reserved_31a :%x "
+			"decrypt_status_code :%x "
+			"rx_bitmap_not_updated :%x "
+			"reserved_31b :%x "
+			"msdu_done :%x",
 			msdu_end->rx_in_tx_decrypt_byp,
 			msdu_end->encrypt_required,
 			msdu_end->directed,
@@ -1435,44 +1441,43 @@ hal_rx_tlv_populate_mpdu_desc_info_peach(uint8_t *buf,
 static void hal_reo_status_get_header_peach(hal_ring_desc_t ring_desc, int b,
 					   void *h1)
 {
-	uint64_t *d = (uint64_t *)ring_desc;
-	uint64_t val1 = 0;
+	uint32_t *d = (uint32_t *)ring_desc;
+	uint32_t val1 = 0;
 	struct hal_reo_status_header *h =
 			(struct hal_reo_status_header *)h1;
 
-	/* Offsets of descriptor fields defined in HW headers start
-	 * from the field after TLV header
-	 */
-	d += HAL_GET_NUM_QWORDS(sizeof(struct tlv_32_hdr));
+	/* 4 bytes of TLV header */
+	d += HAL_GET_NUM_DWORDS(sizeof(struct tlv_32_hdr));
 
+	/* offset includes 4 bytes padding */
 	switch (b) {
 	case HAL_REO_QUEUE_STATS_STATUS_TLV:
-		val1 = d[HAL_OFFSET_QW(REO_GET_QUEUE_STATS_STATUS,
+		val1 = d[HAL_OFFSET_DW(REO_GET_QUEUE_STATS_STATUS,
 			STATUS_HEADER_REO_STATUS_NUMBER)];
 		break;
 	case HAL_REO_FLUSH_QUEUE_STATUS_TLV:
-		val1 = d[HAL_OFFSET_QW(REO_FLUSH_QUEUE_STATUS,
+		val1 = d[HAL_OFFSET_DW(REO_FLUSH_QUEUE_STATUS,
 			STATUS_HEADER_REO_STATUS_NUMBER)];
 		break;
 	case HAL_REO_FLUSH_CACHE_STATUS_TLV:
-		val1 = d[HAL_OFFSET_QW(REO_FLUSH_CACHE_STATUS,
+		val1 = d[HAL_OFFSET_DW(REO_FLUSH_CACHE_STATUS,
 			STATUS_HEADER_REO_STATUS_NUMBER)];
 		break;
 	case HAL_REO_UNBLK_CACHE_STATUS_TLV:
-		val1 = d[HAL_OFFSET_QW(REO_UNBLOCK_CACHE_STATUS,
+		val1 = d[HAL_OFFSET_DW(REO_UNBLOCK_CACHE_STATUS,
 			STATUS_HEADER_REO_STATUS_NUMBER)];
 		break;
 	case HAL_REO_TIMOUT_LIST_STATUS_TLV:
-		val1 = d[HAL_OFFSET_QW(REO_FLUSH_TIMEOUT_LIST_STATUS,
+		val1 = d[HAL_OFFSET_DW(REO_FLUSH_TIMEOUT_LIST_STATUS,
 			STATUS_HEADER_REO_STATUS_NUMBER)];
 		break;
 	case HAL_REO_DESC_THRES_STATUS_TLV:
 		val1 =
-		  d[HAL_OFFSET_QW(REO_DESCRIPTOR_THRESHOLD_REACHED_STATUS,
+		  d[HAL_OFFSET_DW(REO_DESCRIPTOR_THRESHOLD_REACHED_STATUS,
 		  STATUS_HEADER_REO_STATUS_NUMBER)];
 		break;
 	case HAL_REO_UPDATE_RX_QUEUE_STATUS_TLV:
-		val1 = d[HAL_OFFSET_QW(REO_UPDATE_RX_REO_QUEUE_STATUS,
+		val1 = d[HAL_OFFSET_DW(REO_UPDATE_RX_REO_QUEUE_STATUS,
 			STATUS_HEADER_REO_STATUS_NUMBER)];
 		break;
 	default:
@@ -1491,32 +1496,32 @@ static void hal_reo_status_get_header_peach(hal_ring_desc_t ring_desc, int b,
 			      REO_CMD_EXECUTION_STATUS, val1);
 	switch (b) {
 	case HAL_REO_QUEUE_STATS_STATUS_TLV:
-		val1 = d[HAL_OFFSET_QW(REO_GET_QUEUE_STATS_STATUS,
+		val1 = d[HAL_OFFSET_DW(REO_GET_QUEUE_STATS_STATUS,
 			STATUS_HEADER_TIMESTAMP)];
 		break;
 	case HAL_REO_FLUSH_QUEUE_STATUS_TLV:
-		val1 = d[HAL_OFFSET_QW(REO_FLUSH_QUEUE_STATUS,
+		val1 = d[HAL_OFFSET_DW(REO_FLUSH_QUEUE_STATUS,
 			STATUS_HEADER_TIMESTAMP)];
 		break;
 	case HAL_REO_FLUSH_CACHE_STATUS_TLV:
-		val1 = d[HAL_OFFSET_QW(REO_FLUSH_CACHE_STATUS,
+		val1 = d[HAL_OFFSET_DW(REO_FLUSH_CACHE_STATUS,
 			STATUS_HEADER_TIMESTAMP)];
 		break;
 	case HAL_REO_UNBLK_CACHE_STATUS_TLV:
-		val1 = d[HAL_OFFSET_QW(REO_UNBLOCK_CACHE_STATUS,
+		val1 = d[HAL_OFFSET_DW(REO_UNBLOCK_CACHE_STATUS,
 			STATUS_HEADER_TIMESTAMP)];
 		break;
 	case HAL_REO_TIMOUT_LIST_STATUS_TLV:
-		val1 = d[HAL_OFFSET_QW(REO_FLUSH_TIMEOUT_LIST_STATUS,
+		val1 = d[HAL_OFFSET_DW(REO_FLUSH_TIMEOUT_LIST_STATUS,
 			STATUS_HEADER_TIMESTAMP)];
 		break;
 	case HAL_REO_DESC_THRES_STATUS_TLV:
 		val1 =
-		  d[HAL_OFFSET_QW(REO_DESCRIPTOR_THRESHOLD_REACHED_STATUS,
+		  d[HAL_OFFSET_DW(REO_DESCRIPTOR_THRESHOLD_REACHED_STATUS,
 		  STATUS_HEADER_TIMESTAMP)];
 		break;
 	case HAL_REO_UPDATE_RX_QUEUE_STATUS_TLV:
-		val1 = d[HAL_OFFSET_QW(REO_UPDATE_RX_REO_QUEUE_STATUS,
+		val1 = d[HAL_OFFSET_DW(REO_UPDATE_RX_REO_QUEUE_STATUS,
 			STATUS_HEADER_TIMESTAMP)];
 		break;
 	default:
@@ -1571,7 +1576,7 @@ static uint8_t hal_rx_get_tlv_peach(void *rx_tlv)
  */
 static int8_t hal_rx_phy_legacy_get_rssi_peach(uint8_t *buf)
 {
-	return HAL_RX_GET_64(buf, PHYRX_RSSI_LEGACY, RSSI_COMB_PPDU);
+	return HAL_RX_GET(buf, PHYRX_RSSI_LEGACY, RSSI_COMB_PPDU);
 }
 
 /**
@@ -1846,6 +1851,24 @@ hal_rx_flow_setup_fse_peach(uint8_t *rx_fst, uint32_t table_offset,
 	HAL_CLR_FLD(fse, RX_FLOW_SEARCH_ENTRY, TIMESTAMP);
 
 	return fse;
+}
+
+static inline QDF_STATUS
+hal_rx_flow_delete_cmem_fse_peach(struct hal_soc *hal_soc, uint32_t cmem_ba,
+				  uint32_t table_offset)
+{
+	uint32_t fse_offset;
+
+	fse_offset = cmem_ba + (table_offset * HAL_RX_FST_ENTRY_SIZE);
+	if (!(HAL_CMEM_READ(hal_soc, fse_offset +
+			    HAL_OFFSET(RX_FLOW_SEARCH_ENTRY, VALID))))
+		return QDF_STATUS_E_NOENT;
+
+	/* Reset the Valid bit */
+	HAL_CMEM_WRITE(hal_soc, fse_offset + HAL_OFFSET(RX_FLOW_SEARCH_ENTRY,
+							VALID), 0);
+
+	return QDF_STATUS_SUCCESS;
 }
 
 /**
@@ -2376,6 +2399,59 @@ void hal_srng_dst_hw_init_peach(struct hal_soc *hal_soc,
 	hal_srng_dst_hw_init_generic(hal_soc, srng, idle_check, idx);
 }
 
+/**
+ * hal_rx_flow_cmem_update_reo_dst_ind - update reo dest indication in CMEM
+ * @hal_soc: HAL SOC handle
+ * @cmem_ba: CMEM base address
+ * @flow_idx: flow index for which CMEM update is needed
+ * @reo_dest_ind: reo destination indication
+ *
+ * Return: None
+ */
+static void
+hal_rx_flow_cmem_update_reo_dst_ind(struct hal_soc *hal_soc, uint32_t cmem_ba,
+				    uint32_t flow_idx,
+				    uint8_t reo_dest_ind)
+{
+	uint32_t fse_offset;
+	uint32_t value;
+
+	fse_offset = cmem_ba + (flow_idx * HAL_RX_FST_ENTRY_SIZE);
+	value = HAL_CMEM_READ(hal_soc,
+			      fse_offset + HAL_OFFSET(RX_FLOW_SEARCH_ENTRY,
+						      L4_PROTOCOL));
+
+	value &= ~RX_FLOW_SEARCH_ENTRY_REO_DESTINATION_INDICATION_MASK;
+	value |= HAL_SET_FLD_SM(RX_FLOW_SEARCH_ENTRY,
+				REO_DESTINATION_INDICATION,
+				reo_dest_ind);
+	HAL_CMEM_WRITE(hal_soc, fse_offset + HAL_OFFSET(RX_FLOW_SEARCH_ENTRY,
+							L4_PROTOCOL), value);
+}
+
+#ifdef WLAN_PKT_CAPTURE_TX_2_0
+/**
+ * hal_txmon_get_frame_timestamp_peach() - api to get frame timestamp for tx monitor
+ * @tlv_tag: TLV tag
+ * @tx_tlv: pointer to tx tlv information
+ * @ppdu_info: pointer to ppdu_info
+ *
+ * Return: void
+ */
+static inline
+void hal_txmon_get_frame_timestamp_peach(uint32_t tlv_tag, void *tx_tlv,
+			     void *ppdu_info)
+{
+	struct hal_tx_ppdu_info *tx_ppdu_info =
+			(struct hal_tx_ppdu_info *) ppdu_info;
+	    hal_phytx_pkt_end_t *phytx_pkt_end = (hal_phytx_pkt_end_t *)tx_tlv;
+
+		TXMON_HAL_STATUS(tx_ppdu_info, ppdu_timestamp) =
+			    (phytx_pkt_end->start_of_frame_timestamp_15_0 |
+				     (phytx_pkt_end->start_of_frame_timestamp_31_16 << 16));
+}
+#endif
+
 static void hal_hw_txrx_ops_attach_peach(struct hal_soc *hal_soc)
 {
 	/* init and setup */
@@ -2572,6 +2648,8 @@ static void hal_hw_txrx_ops_attach_peach(struct hal_soc *hal_soc)
 					hal_compute_reo_remap_ix2_ix3_peach;
 	hal_soc->ops->hal_rx_flow_setup_cmem_fse =
 						hal_rx_flow_setup_cmem_fse_peach;
+	hal_soc->ops->hal_rx_flow_delete_cmem_fse =
+					hal_rx_flow_delete_cmem_fse_peach;
 	hal_soc->ops->hal_rx_flow_get_cmem_fse_ts =
 					hal_rx_flow_get_cmem_fse_ts_peach;
 	hal_soc->ops->hal_rx_flow_get_cmem_fse = hal_rx_flow_get_cmem_fse_peach;
@@ -2658,7 +2736,11 @@ static void hal_hw_txrx_ops_attach_peach(struct hal_soc *hal_soc)
 				hal_txmon_status_parse_tlv_generic_be;
 	hal_soc->ops->hal_txmon_status_get_num_users =
 				hal_txmon_status_get_num_users_generic_be;
+	hal_soc->ops->hal_txmon_get_frame_timestamp =
+				hal_txmon_get_frame_timestamp_peach;
 #endif /* WLAN_PKT_CAPTURE_TX_2_0 */
+	hal_soc->ops->hal_rx_flow_cmem_update_reo_dst_ind =
+				hal_rx_flow_cmem_update_reo_dst_ind;
 };
 
 struct hal_hw_srng_config hw_srng_table_peach[] = {

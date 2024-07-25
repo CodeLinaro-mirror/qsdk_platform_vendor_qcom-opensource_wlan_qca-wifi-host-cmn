@@ -126,6 +126,10 @@
 #include "wmi_unified_ll_sap_api.h"
 #endif
 
+#ifdef FEATURE_SAR_LIMITS
+#include <wma_sar_public_structs.h>
+#endif
+
 #define WMI_UNIFIED_MAX_EVENT 0x100
 
 #ifdef WMI_EXT_DBG
@@ -670,6 +674,9 @@ QDF_STATUS
 
 QDF_STATUS (*send_vdev_set_param_cmd)(wmi_unified_t wmi_handle,
 				struct vdev_set_params *param);
+
+QDF_STATUS (*send_twt_vdev_config_cmd)(wmi_unified_t wmi_handle,
+				       struct twt_vdev_config_params *param);
 
 QDF_STATUS
 (*send_multiple_vdev_param_cmd)(wmi_unified_t wmi_handle,
@@ -1272,6 +1279,9 @@ QDF_STATUS (*send_get_link_speed_cmd)(wmi_unified_t wmi_handle,
 QDF_STATUS (*send_wlm_latency_level_cmd)(wmi_unified_t wmi_handle,
 				struct wlm_latency_level_param *param);
 
+QDF_STATUS (*send_tx_power_per_mcs_cmd)(wmi_unified_t wmi_handle,
+					struct tx_power_per_mcs_rate *params);
+
 QDF_STATUS (*send_sar_limit_cmd)(wmi_unified_t wmi_handle,
 				struct sar_limit_cmd_params *params);
 
@@ -1558,6 +1568,11 @@ QDF_STATUS (*set_rx_pkt_type_routing_tag_cmd)(
 	wmi_unified_t wmi_hdl, struct wmi_rx_pkt_protocol_routing_info *param);
 #endif /* WLAN_SUPPORT_RX_PROTOCOL_TYPE_TAG */
 
+#ifdef WLAN_SUPPORT_TX_PKT_CAP_CUSTOM_CLASSIFY
+QDF_STATUS (*set_tx_pkt_cap_custom_classify)(
+	wmi_unified_t wmi_hdl, struct wmi_tx_pkt_cap_custom_classify_info *param);
+#endif /* WLAN_SUPPORT_TX_PKT_CAP_CUSTOM_CLASSIFY */
+
 #ifdef WLAN_SUPPORT_FILS
 QDF_STATUS (*extract_swfda_vdev_id)(wmi_unified_t wmi_handle, void *evt_buf,
 				    uint32_t *vdev_id);
@@ -1580,6 +1595,9 @@ QDF_STATUS (*send_wmm_update_cmd)(wmi_unified_t wmi_handle,
 
 QDF_STATUS (*extract_mgmt_tx_compl_param)(wmi_unified_t wmi_handle,
 		void *evt_buf, wmi_host_mgmt_tx_compl_event *param);
+
+QDF_STATUS (*extract_sched_mode_probe_resp_event)(wmi_unified_t wmi_handle,
+	     void *evt_buf, struct wlan_host_sched_mode_probe_resp_event *resp);
 
 QDF_STATUS (*extract_chan_info_event)(wmi_unified_t wmi_handle, void *evt_buf,
 				   wmi_host_chan_info_event *chan_info);
@@ -2343,6 +2361,11 @@ QDF_STATUS (*extract_sar_cap_service_ready_ext)(
 		wmi_unified_t wmi_handle,
 		uint8_t *evt_buf,
 		struct wlan_psoc_host_service_ext_param *ext_param);
+
+QDF_STATUS (*extract_sar_cap_service_ready_ext2)(
+		wmi_unified_t wmi_handle,
+		uint8_t *evt_buf,
+		struct wlan_psoc_host_service_ext2_param *ext2_param);
 
 #ifdef WLAN_SUPPORT_TWT
 QDF_STATUS (*extract_twt_cap_service_ready_ext2)(
@@ -3239,6 +3262,11 @@ QDF_STATUS (*extract_mlo_link_removal_evt_fixed_param)(
 		void *buf,
 		struct mlo_link_removal_evt_params *params);
 
+QDF_STATUS (*extract_mlo_3_link_tlt_selection_fixed_param)(
+		struct wmi_unified *wmi_handle,
+		void *buf,
+		struct mlo_tlt_selection_evt_params *params);
+
 QDF_STATUS (*extract_mlo_link_removal_tbtt_update)(
 		struct wmi_unified *wmi_handle,
 		void *buf,
@@ -3330,6 +3358,10 @@ QDF_STATUS
 QDF_STATUS
 (*send_vdev_pn_mgmt_rxfilter_cmd)(wmi_unified_t wmi_handle,
 				  struct vdev_pn_mgmt_rxfilter_params *params);
+
+QDF_STATUS
+(*send_mu_on_off_cmd)(wmi_unified_t wmi_handle,
+		      struct wmi_host_mu_on_off_params *params);
 
 #ifdef WLAN_FEATURE_11BE
 QDF_STATUS (*send_mlo_peer_tid_to_link_map)(
@@ -3530,6 +3562,14 @@ QDF_STATUS (*extract_vendor_pdev_event)(wmi_unified_t wmi_handle,
 					uint8_t *evt_buf,
 					void *param, void *subtype);
 #endif /* WLAN_VENDOR_EXTN */
+QDF_STATUS (*send_active_traffic_map_cmd)(wmi_unified_t wmi_handle,
+					  struct peer_active_traffic_map_params *param);
+QDF_STATUS (*send_sap_suspend_cmd)(wmi_unified_t wmi_handle,
+				   struct vdev_suspend_params *param);
+
+#ifdef WLAN_DP_FEATURE_STC
+QDF_STATUS (*send_opm_stats_cmd)(wmi_unified_t wmi_handle, uint8_t pdev_id);
+#endif
 };
 
 /* Forward declaration for psoc*/

@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2017-2021 The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -1598,6 +1598,32 @@ uint32_t wlan_get_pdev_id_from_vdev_id(struct wlan_objmgr_psoc *psoc,
 }
 qdf_export_symbol(wlan_get_pdev_id_from_vdev_id);
 
+QDF_STATUS
+wlan_get_self_macaddr_from_vdev_id(struct wlan_objmgr_psoc *psoc,
+				   uint8_t vdev_id,
+				   wlan_objmgr_ref_dbgid dbg_id,
+				   struct qdf_mac_addr *self_mac_addr)
+{
+	struct wlan_objmgr_vdev *vdev;
+
+	vdev = wlan_objmgr_get_vdev_by_id_from_psoc(psoc,
+						    vdev_id, dbg_id);
+	if (vdev) {
+		wlan_vdev_obj_lock(vdev);
+		qdf_mem_copy(self_mac_addr->bytes,
+			     wlan_vdev_mlme_get_macaddr(vdev),
+			     QDF_MAC_ADDR_SIZE);
+		wlan_vdev_obj_unlock(vdev);
+		wlan_objmgr_vdev_release_ref(vdev, dbg_id);
+
+		return QDF_STATUS_SUCCESS;
+	}
+
+	return QDF_STATUS_E_FAILURE;
+}
+
+qdf_export_symbol(wlan_get_self_macaddr_from_vdev_id);
+
 static void wlan_vdev_active(struct wlan_objmgr_pdev *pdev, void *object,
 			     void *arg)
 {
@@ -2254,6 +2280,27 @@ static bool wlan_minidump_log_enabled(struct wlan_objmgr_psoc *psoc,
 		if (cfg_get(psoc, CFG_OL_MD_CP_EXT_PEER))
 			setval = true;
 		break;
+	case WLAN_MD_CP_MLO_DEV_CTX:
+	case WLAN_MD_CP_MLO_AP:
+	case WLAN_MD_CP_MLO_STA:
+	case WLAN_MD_CP_MLO_BRG_STA:
+	case WLAN_MD_CP_MLO_MGR_CTX:
+		if (cfg_get(psoc, CFG_OL_MD_CP_MLO))
+			setval = true;
+		break;
+	case WLAN_MD_CP_MLO_PEER_CTX:
+		if (cfg_get(psoc, CFG_OL_MD_CP_MLO_PEER))
+			setval = true;
+		break;
+	case WLAN_MD_CP_MGMT_TXRX_PDEV_CTX:
+	case WLAN_MD_CP_MGMT_TXRX_STATS:
+		if (cfg_get(psoc, CFG_OL_MD_CP_MGMT_TXRX))
+			setval = true;
+		break;
+	case WLAN_MD_CP_MGMT_RX_REO_PDEV:
+		if (cfg_get(psoc, CFG_OL_MD_CP_MGMT_RX))
+			setval = true;
+		break;
 	case WLAN_MD_DP_SOC:
 		if (cfg_get(psoc, CFG_OL_MD_DP_SOC))
 			setval = true;
@@ -2262,8 +2309,22 @@ static bool wlan_minidump_log_enabled(struct wlan_objmgr_psoc *psoc,
 		if (cfg_get(psoc, CFG_OL_MD_DP_PDEV))
 			setval = true;
 		break;
+	case WLAN_MD_DP_VDEV:
+		if (cfg_get(psoc, CFG_OL_MD_DP_VDEV))
+			setval = true;
+		break;
+	case WLAN_MD_DP_CFG_PDEV_CTXT:
+	case WLAN_MD_DP_CFG_SOC_CTXT:
+		if (cfg_get(psoc, CFG_OL_MD_DP_CFG))
+			setval = true;
+		break;
 	case WLAN_MD_DP_PEER:
 		if (cfg_get(psoc, CFG_OL_MD_DP_PEER))
+			setval = true;
+		break;
+	case WLAN_MD_DP_MLO_DEV_CTX:
+	case WLAN_MD_DP_MLO_CTX:
+		if (cfg_get(psoc, CFG_OL_MD_DP_MLO))
 			setval = true;
 		break;
 	case WLAN_MD_DP_SRNG_REO_DEST:
@@ -2303,20 +2364,52 @@ static bool wlan_minidump_log_enabled(struct wlan_objmgr_psoc *psoc,
 		if (cfg_get(psoc, CFG_OL_MD_DP_HAL_SOC))
 			setval = true;
 		break;
+	case WLAN_MD_DP_MON_SOC:
+	case WLAN_MD_DP_MON_PDEV:
+	case WLAN_MD_DP_MON_VDEV:
+		if (cfg_get(psoc, CFG_OL_MD_DP_MON))
+			setval = true;
+		break;
+	case WLAN_MD_DP_MON_PEER:
+		if (cfg_get(psoc, CFG_OL_MD_DP_MON_PEER))
+			setval = true;
+		break;
+	case WLAN_MD_DP_TXRX_PEER:
+		if (cfg_get(psoc, CFG_OL_MD_DP_TXRX_PEER))
+			setval = true;
+		break;
+	case WLAN_MD_OBJMGR_GLOBAL:
+		if (cfg_get(psoc, CFG_OL_MD_OBJMGR_GLOBAL))
+			setval = true;
+		break;
+	case WLAN_MD_DP_GLOBAL_CTX:
+		if (cfg_get(psoc, CFG_OL_MD_DP_GLOBAL_CTX))
+			setval = true;
+		break;
 	case WLAN_MD_OBJMGR_PSOC:
 	case WLAN_MD_OBJMGR_PSOC_TGT_INFO:
+	case WLAN_MD_OBJMGR_PSOC_MLME:
+	case WLAN_MD_OBJMGR_PSOC_SER:
 		if (cfg_get(psoc, CFG_OL_MD_OBJMGR_PSOC))
 			setval = true;
 		break;
 	case WLAN_MD_OBJMGR_PDEV:
 	case WLAN_MD_OBJMGR_PDEV_MLME:
+	case WLAN_MD_OBJMGR_PDEV_AFC_REG:
+	case WLAN_MD_OBJMGR_PDEV_TGT_INFO:
+	case WLAN_MD_OBJMGR_PDEV_SER:
 		if (cfg_get(psoc, CFG_OL_MD_OBJMGR_PDEV))
 			setval = true;
 		break;
 	case WLAN_MD_OBJMGR_VDEV_MLME:
 	case WLAN_MD_OBJMGR_VDEV_SM:
 	case WLAN_MD_OBJMGR_VDEV:
+	case WLAN_MD_OBJMGR_VDEV_SER:
 		if (cfg_get(psoc, CFG_OL_MD_OBJMGR_VDEV))
+			setval = true;
+		break;
+	case WLAN_MD_OBJMGR_PEER:
+		if (cfg_get(psoc, CFG_OL_MD_OBJMGR_PEER))
 			setval = true;
 		break;
 	default:

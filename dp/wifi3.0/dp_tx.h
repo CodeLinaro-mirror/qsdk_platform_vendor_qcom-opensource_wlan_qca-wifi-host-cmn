@@ -54,10 +54,20 @@
 /* invalid peer id for reinject*/
 #define DP_INVALID_PEER 0XFFFE
 
+#define DP_GET_HW_LINK_ID_FRM_PPDU_ID(PPDU_ID, LINK_ID_OFFSET, LINK_ID_BITS) \
+	(((PPDU_ID) >> (LINK_ID_OFFSET)) & ((1 << (LINK_ID_BITS)) - 1))
+
 void dp_tx_nawds_handler(struct dp_soc *soc, struct dp_vdev *vdev,
 			 struct dp_tx_msdu_info_s *msdu_info,
 			 qdf_nbuf_t nbuf, uint16_t sa_peer_id);
 int dp_tx_proxy_arp(struct dp_vdev *vdev, qdf_nbuf_t nbuf);
+
+void dp_tx_update_eapol_comp_status_stats(struct dp_soc *soc,
+					  struct dp_vdev *vdev,
+					  qdf_nbuf_t nbuf,
+					  struct dp_txrx_peer *txrx_peer,
+					  uint8_t link_id, uint8_t tx_status,
+					  bool pairwise);
 /*
  * DP_TX_DESC_FLAG_FRAG flags should always be defined to 0x1
  * please do not change this flag's definition
@@ -83,6 +93,7 @@ int dp_tx_proxy_arp(struct dp_vdev *vdev, qdf_nbuf_t nbuf);
 #define DP_TX_DESC_FLAG_FAST		0x40000
 #define DP_TX_DESC_FLAG_SPECIAL         0x80000
 #define DP_TX_DESC_FLAG_BCAST           0x100000
+#define DP_TX_DESC_FLAG_OPT_DP_CTRL           0x200000
 
 #define DP_TX_EXT_DESC_FLAG_METADATA_VALID 0x1
 
@@ -254,7 +265,7 @@ struct dp_tx_msdu_info_s {
 #ifdef WLAN_FEATURE_TX_LATENCY_STATS
 	qdf_ktime_t driver_ingress_ts;
 #endif
-#ifdef IPA_OPT_WIFI_DP
+#ifdef IPA_OPT_WIFI_DP_CTRL
 	bool is_opt_dp_ctrl;
 #endif
 };
@@ -542,6 +553,39 @@ static inline uint8_t dp_get_ext_tx_desc_pool_num(struct dp_soc *soc)
 	return wlan_cfg_get_num_tx_desc_pool(soc->wlan_cfg_ctx);
 }
 #endif
+
+#if defined(WLAN_MAX_PDEVS) && (WLAN_MAX_PDEVS == 1)
+static inline void dp_update_fw_rsn_cnt(struct dp_soc *soc, uint8_t ring_id,
+					uint8_t tx_status)
+{
+}
+static inline void dp_update_wbm_rsm_stats(struct dp_soc *soc, uint8_t ring_id,
+					   uint8_t buffer_src)
+{
+}
+static inline void dp_update_tqm_rsn_cnt(struct dp_soc *soc, uint8_t ring_id,
+					 uint8_t reason, uint8_t buffer_src)
+{
+}
+#else
+static inline void dp_update_fw_rsn_cnt(struct dp_soc *soc, uint8_t ring_id,
+					uint8_t tx_status)
+{
+	DP_STATS_INC(soc, tx.fw_rel_status_cnt[ring_id][tx_status], 1);
+}
+static inline void dp_update_wbm_rsm_stats(struct dp_soc *soc, uint8_t ring_id,
+					   uint8_t buffer_src)
+{
+	DP_STATS_INC(soc, tx.rsm_cnt[ring_id][buffer_src], 1);
+}
+static inline void dp_update_tqm_rsn_cnt(struct dp_soc *soc, uint8_t ring_id,
+					 uint8_t reason, uint8_t buffer_src)
+{
+	if (buffer_src == HAL_TX_COMP_RELEASE_SOURCE_TQM)
+		DP_STATS_INC(soc, tx.tqm_rr_cnt[ring_id][reason], 1);
+}
+#endif
+
 
 #ifndef QCA_HOST_MODE_WIFI_DISABLED
 /**
@@ -850,9 +894,18 @@ uint32_t dp_tx_check_if_more_desc_available(
 					hal_ring_handle_t hal_ring_hdl,
 					hal_soc_handle_t hal_soc)
 {
-	if (num_processed < quota)
-		return hal_srng_dst_num_valid(hal_soc,
-					      hal_ring_hdl, 0);
+	uint32_t num_avail_for_reap = 0;
+
+	if (num_processed < quota) {
+		num_avail_for_reap = hal_srng_dst_num_valid(hal_soc,
+							    hal_ring_hdl, 1);
+		if (num_avail_for_reap > (quota - num_processed)) {
+			num_avail_for_reap = (quota - num_processed);
+			return num_avail_for_reap;
+		} else {
+			return num_avail_for_reap;
+		}
+	}
 	return 0;
 }
 #else
@@ -957,6 +1010,18 @@ static inline enum qdf_dp_tx_rx_status dp_tx_hw_to_qdf(uint16_t status)
 	}
 }
 
+/**
+ * dp_tx_override_flow_pool_id() - Override the pool id of the tx desc pool
+ * @soc: DP soc structure pointer
+ * @vdev: dp vdev
+ * @msdu_info: msdu information pointer
+ *
+ * Return: None
+ */
+void dp_tx_override_flow_pool_id(struct dp_soc *soc,
+				 struct dp_vdev *vdev,
+				 struct dp_tx_msdu_info_s *msdu_info);
+
 #ifndef QCA_HOST_MODE_WIFI_DISABLED
 /**
  * dp_tx_get_queue() - Returns Tx queue IDs to be used for this Tx frame
@@ -986,7 +1051,7 @@ static inline void dp_tx_get_queue(struct dp_vdev *vdev,
 	if (soc->wlan_cfg_ctx->ipa_enabled)
 		if ((queue->ring_id == IPA_TCL_DATA_RING_IDX) ||
 		    ((queue->ring_id == IPA_TX_ALT_RING_IDX) &&
-		     wlan_cfg_is_ipa_two_tx_pipes_enabled(soc->wlan_cfg_ctx))
+		     wlan_cfg_is_ipa_two_tx_pipes_enabled(soc->wlan_cfg_ctx)))
 			queue->ring_id = 0;
 
 	queue->desc_pool_id = queue->ring_id;
@@ -1004,26 +1069,12 @@ static inline void dp_tx_get_queue(struct dp_vdev *vdev,
 }
 #endif
 #else
-#ifdef WLAN_TX_PKT_CAPTURE_ENH
-static inline void dp_tx_get_queue(struct dp_vdev *vdev,
-				   qdf_nbuf_t nbuf, struct dp_tx_queue *queue)
-{
-	if (qdf_unlikely(vdev->is_override_rbm_id))
-		queue->ring_id = vdev->rbm_id;
-	else
-		queue->ring_id = qdf_get_cpu();
-
-	queue->desc_pool_id = queue->ring_id;
-}
-#else
 static inline void dp_tx_get_queue(struct dp_vdev *vdev,
 				   qdf_nbuf_t nbuf, struct dp_tx_queue *queue)
 {
 	queue->ring_id = qdf_get_cpu();
 	queue->desc_pool_id = queue->ring_id;
 }
-
-#endif
 #endif
 
 /**
@@ -1045,14 +1096,35 @@ static inline hal_ring_handle_t dp_tx_get_hal_ring_hdl(struct dp_soc *soc,
 #else /* QCA_OL_TX_MULTIQ_SUPPORT */
 
 #ifdef TX_MULTI_TCL
-#ifdef IPA_OFFLOAD
+#if defined(IPA_OFFLOAD) && defined(WLAN_SUPPORT_LAPB)
+static inline void dp_tx_get_queue(struct dp_vdev *vdev,
+				   qdf_nbuf_t nbuf, struct dp_tx_queue *queue)
+{
+	/* get flow id */
+	queue->desc_pool_id = DP_TX_GET_DESC_POOL_ID(vdev);
+
+	if (vdev->pdev->soc->wlan_cfg_ctx->ipa_enabled &&
+	    !ipa_config_is_opt_wifi_dp_enabled())
+		queue->ring_id = DP_TX_GET_RING_ID(vdev);
+	else if (wlan_cfg_is_lapb_enabled(vdev->pdev->soc->wlan_cfg_ctx)) {
+		if (wlan_dp_is_lapb_frame(vdev->pdev->soc, nbuf))
+			queue->ring_id =
+				    vdev->pdev->soc->num_tcl_data_rings - 1;
+		else
+			queue->ring_id = (qdf_nbuf_get_queue_mapping(nbuf) %
+				    (vdev->pdev->soc->num_tcl_data_rings - 1));
+	} else
+		queue->ring_id = (qdf_nbuf_get_queue_mapping(nbuf) %
+				  vdev->pdev->soc->num_tcl_data_rings);
+}
+#elif defined(IPA_OFFLOAD)
 static inline void dp_tx_get_queue(struct dp_vdev *vdev,
 				   qdf_nbuf_t nbuf, struct dp_tx_queue *queue)
 {
 	/* get flow id */
 	queue->desc_pool_id = DP_TX_GET_DESC_POOL_ID(vdev);
 	if (vdev->pdev->soc->wlan_cfg_ctx->ipa_enabled &&
-	    !ipa_config_is_opt_wifi_dp_enabled())
+	    !wlan_ipa_config_is_opt_wifi_dp_enabled())
 		queue->ring_id = DP_TX_GET_RING_ID(vdev);
 	else
 		queue->ring_id = (qdf_nbuf_get_queue_mapping(nbuf) %
@@ -1100,33 +1172,6 @@ static inline hal_ring_handle_t dp_tx_get_hal_ring_hdl(struct dp_soc *soc,
 						       uint8_t ring_id)
 {
 	return soc->tcl_data_ring[ring_id].hal_srng;
-}
-#endif
-
-#if defined(TX_MULTI_TCL) && defined(WLAN_FEATURE_11BE_MLO) && \
-	defined(WLAN_DP_TXPOOL_SHARE)
-/**
- * dp_tx_override_flow_pool_id() - Override the pool id of the tx desc pool
- * @queue: queue ids container for nbuf
- * @pool_id: tx desc pool id
- * @override: indicate if need to overwrite the flow pool id or not
- *
- * Return: None
- */
-static inline void
-dp_tx_override_flow_pool_id(struct dp_tx_queue *queue,
-			    uint8_t pool_id,
-			    bool override)
-{
-	if (override)
-		queue->desc_pool_id = pool_id;
-}
-#else
-static inline void
-dp_tx_override_flow_pool_id(struct dp_tx_queue *queue,
-			    uint8_t pool_id,
-			    bool override)
-{
 }
 #endif
 
@@ -1723,6 +1768,16 @@ struct dp_tx_desc_pool_s *dp_get_spcl_tx_desc_pool(struct dp_soc *soc,
 	dp_global = wlan_objmgr_get_global_ctx();
 	return dp_global->spcl_tx_desc[soc->arch_id][pool_id];
 }
+
+static inline
+struct dp_tx_ext_desc_pool_s *dp_get_tx_ext_desc_pool(struct dp_soc *soc,
+						      uint8_t pool_id)
+{
+	struct dp_global_context *dp_global = NULL;
+
+	dp_global = wlan_objmgr_get_global_ctx();
+	return dp_global->tx_ext_desc[pool_id];
+}
 #else
 static inline
 struct dp_tx_desc_pool_s *dp_get_tx_desc_pool(struct dp_soc *soc,
@@ -1736,6 +1791,13 @@ struct dp_tx_desc_pool_s *dp_get_spcl_tx_desc_pool(struct dp_soc *soc,
 						   uint8_t pool_id)
 {
 	return &soc->tx_desc[pool_id];
+}
+
+static inline
+struct dp_tx_ext_desc_pool_s *dp_get_tx_ext_desc_pool(struct dp_soc *soc,
+						      uint8_t pool_id)
+{
+	return &((soc)->tx_ext_desc[pool_id]);
 }
 #endif
 
@@ -1776,6 +1838,24 @@ void dp_tx_desc_check_corruption(struct dp_tx_desc_s *tx_desc)
 
 #ifndef CONFIG_SAWF
 static inline bool dp_sawf_tag_valid_get(qdf_nbuf_t nbuf)
+{
+	return false;
+}
+
+static inline void dp_soc_sawf_init(struct dp_soc *soc)
+{
+}
+
+static inline void dp_soc_sawf_deinit(struct dp_soc *soc)
+{
+}
+
+static inline bool dp_sawf_me_enabled(ol_txrx_soc_handle soc)
+{
+	return false;
+}
+
+static inline bool dp_sawf_q_valid_get(qdf_nbuf_t nbuf)
 {
 	return false;
 }
@@ -2326,7 +2406,8 @@ dp_tx_nbuf_dev_queue_free(qdf_nbuf_queue_head_t *nbuf_queue_head,
 	qdf_nbuf_t nbuf = NULL;
 
 	nbuf = desc->nbuf;
-	if (qdf_likely(desc->flags & DP_TX_DESC_FLAG_FAST))
+	if (qdf_likely(nbuf->is_from_recycler) &&
+	    qdf_likely(nbuf->fast_xmit))
 		qdf_nbuf_dev_queue_head(nbuf_queue_head, nbuf);
 	else
 		qdf_nbuf_free(nbuf);
@@ -2376,6 +2457,86 @@ dp_tx_nbuf_dev_kfree_list(qdf_nbuf_queue_head_t *nbuf_queue_head)
 }
 #endif /* QCA_DP_TX_NBUF_LIST_FREE */
 
+/**
+ * dp_tx_update_peer_basic_stats() - Update basic pper stats
+ * @txrx_peer: Peer handle
+ * @length: Length of the packet in bytes
+ * @tx_status: Tx status
+ * @update: flag to check enable ol_stats
+ *
+ * Return: None
+ */
+void dp_tx_update_peer_basic_stats(struct dp_txrx_peer *txrx_peer,
+				   uint32_t length, uint8_t tx_status,
+				   bool update);
+
+/**
+ * dp_tx_get_link_id_from_ppdu_id_wrapper() - wrapper function to
+ * get HW link Id from PPDU Id
+ * @soc: dp_soc handle
+ * @ts: Tx completion status structure
+ * @txrx_peer: peer handle
+ * @vdev: dp_vdev handle
+ *
+ * Return: HW link id
+ */
+uint8_t
+dp_tx_get_link_id_from_ppdu_id_wrapper(
+				struct dp_soc *soc,
+				struct hal_tx_completion_status *ts,
+				struct dp_txrx_peer *txrx_peer,
+				struct dp_vdev *vdev);
+
+/**
+ * dp_tx_update_peer_stats_wrapper() - wrapper function to Update peer stats
+ * from Tx completion indications per wbm ring
+ *
+ * @tx_desc: software descriptor head pointer
+ * @ts: Tx completion status
+ * @txrx_peer: peer handle
+ * @ring_id: ring number
+ * @link_id: Link id
+ *
+ * Return: None
+ */
+void
+dp_tx_update_peer_stats_wrapper(struct dp_tx_desc_s *tx_desc,
+				struct hal_tx_completion_status *ts,
+				struct dp_txrx_peer *txrx_peer, uint8_t ring_id,
+				uint8_t link_id);
+
+/**
+ * hal_tx_comp_desc_sync_wrapper() - wrapper function for HAL tx comp desc
+ * @tx_comp_hal_desc: Handle to HAL desc
+ * @tx_desc_pool: Tx desc pool handle
+ * @tx_desc: Tx Descriptor
+ * @buffer_src: FW/TQM who released the buffer
+ * @comp_index: Tx completion index position
+ * @read_status: 0 - Do not read status words from descriptors
+ *               1 - Enable reading of status words from descriptor
+ *
+ * Return: None
+ */
+void hal_tx_comp_desc_sync_wrapper(void *tx_comp_hal_desc,
+				   struct dp_tx_desc_pool_s *tx_desc_pool,
+				   struct dp_tx_desc_s *tx_desc,
+				   uint8_t buffer_src,
+				   uint16_t comp_index, bool read_status);
+
+/**
+ * hal_tx_comp_get_status_wrapper() - wrapper function for HAL get tx status
+ * @soc: dp_soc handle
+ * @tx_desc_pool: Tx desc pool handle
+ * @tx_desc: Tx Descriptor
+ * @ts: Tx completion status structure
+ * @comp_index: Tx completion index position
+ *
+ * Return: None
+ */
+void hal_tx_comp_get_status_wrapper(struct dp_soc *soc,
+				    struct dp_tx_desc_pool_s *tx_desc_pool,
+				    struct dp_tx_desc_s *tx_desc,
+				    void *ts, uint16_t comp_index);
 #ifndef WLAN_SOFTUMAC_SUPPORT
 /**
  * dp_tx_dump_tx_desc() - Dump tx desc for debugging
@@ -2413,4 +2574,18 @@ void dp_tx_dump_tx_desc(struct dp_tx_desc_s *tx_desc)
 	}
 }
 #endif /* WLAN_SOFTUMAC_SUPPORT */
+
+#ifdef QCA_DP_OPTIMIZED_TX_DESC
+static inline
+struct dp_tx_desc_pool_s *dp_get_tx_desc_pool_wrapper(struct dp_soc *soc)
+{
+	return dp_get_tx_desc_pool(soc, qdf_get_cpu());
+}
+#else
+static inline
+struct dp_tx_desc_pool_s *dp_get_tx_desc_pool_wrapper(struct dp_soc *soc)
+{
+	return NULL;
+}
+#endif /* QCA_DP_OPTIMIZED_TX_DESC */
 #endif

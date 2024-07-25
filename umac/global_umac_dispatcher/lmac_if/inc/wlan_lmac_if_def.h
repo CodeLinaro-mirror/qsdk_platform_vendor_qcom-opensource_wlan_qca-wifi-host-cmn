@@ -161,6 +161,7 @@ typedef struct big_data_stats_event stats_big_data_stats_event;
  *                           command to FW
  * @send_req_big_data_stats: Function pointer to send big data stats
  * @send_req_telemetry_cp_stats: API to send stats request to wmi
+ * @send_cstats_enable: Sends Pdev set param command to enable chipset stats
  */
 struct wlan_lmac_if_cp_stats_tx_ops {
 	QDF_STATUS (*cp_stats_attach)(struct wlan_objmgr_psoc *psoc);
@@ -192,6 +193,10 @@ struct wlan_lmac_if_cp_stats_tx_ops {
 	QDF_STATUS (*send_req_telemetry_cp_stats)(
 					struct wlan_objmgr_pdev *pdev,
 					struct infra_cp_stats_cmd_info *req);
+#endif
+#ifdef WLAN_CHIPSET_STATS
+	QDF_STATUS (*send_cstats_enable)(struct wlan_objmgr_psoc *psoc,
+					 uint32_t param_val, uint8_t mac_id);
 #endif
 };
 
@@ -511,6 +516,8 @@ enum wlan_mlme_cfg_id;
  * @target_if_mlo_teardown_req: MLO teardown
  * @vdev_send_set_mac_addr: API to send set MAC address request to FW
  * @vdev_peer_set_param_send: API to send peer param to FW
+ * @sap_suspend_param_send: API to send SAP vdev suspend param
+ * @is_sap_suspend_support_enabled: API to check SAP vdev suspend support
  */
 struct wlan_lmac_if_mlme_tx_ops {
 	uint32_t (*get_wifi_iface_id) (struct wlan_objmgr_pdev *pdev);
@@ -615,6 +622,12 @@ QDF_STATUS (*vdev_send_set_mac_addr)(struct qdf_mac_addr mac_addr,
 					       uint8_t *peer_mac_addr,
 					       uint32_t param_id,
 					       uint32_t param_value);
+	QDF_STATUS (*sap_suspend_param_send)(
+				struct wlan_objmgr_vdev *vdev,
+				struct vdev_suspend_params *param);
+	bool (*is_sap_suspend_support_enabled)
+				(struct wlan_objmgr_vdev *vdev);
+
 };
 
 /**
@@ -889,9 +902,10 @@ struct spectral_tgt_ops;
  * @sptrlto_get_spectral_diagstats: Get Spectral diagnostic statistics
  * @sptrlto_register_spectral_wmi_ops: Register Spectral WMI operations
  * @sptrlto_register_spectral_tgt_ops: Register Spectral target operations
- * @sptrlto_register_netlink_cb: Register Spectral Netlink callbacks
- * @sptrlto_use_nl_bcast: Get whether to use Netlink broadcast/unicast
- * @sptrlto_deregister_netlink_cb: De-register Spectral Netlink callbacks
+ * @sptrlto_register_buffer_cb: Register Spectral buffer callbacks
+ * @sptrlto_use_broadcast: Set whether to use broadcast/unicast while
+ *                         sending messages to the application layer
+ * @sptrlto_deregister_buffer_cb: De-register Spectral buffer callbacks
  * @sptrlto_process_spectral_report: Process spectral report
  * @sptrlto_set_dma_debug: Set DMA debug for Spectral
  * @sptrlto_direct_dma_support: Whether Direct-DMA is supported on this radio
@@ -945,11 +959,12 @@ struct wlan_lmac_if_sptrl_tx_ops {
 	QDF_STATUS (*sptrlto_register_spectral_tgt_ops)(
 					struct wlan_objmgr_psoc *psoc,
 					struct spectral_tgt_ops *tgt_ops);
-	void (*sptrlto_register_netlink_cb)(
+	void (*sptrlto_register_buffer_cb)(
 		struct wlan_objmgr_pdev *pdev,
-		struct spectral_nl_cb *nl_cb);
-	bool (*sptrlto_use_nl_bcast)(struct wlan_objmgr_pdev *pdev);
-	void (*sptrlto_deregister_netlink_cb)(struct wlan_objmgr_pdev *pdev);
+		struct spectral_buffer_cb *spectral_buf_cb);
+	QDF_STATUS (*sptrlto_use_broadcast)(struct wlan_objmgr_pdev *pdev,
+					    bool use_bcast);
+	void (*sptrlto_deregister_buffer_cb)(struct wlan_objmgr_pdev *pdev);
 	int (*sptrlto_process_spectral_report)(
 		struct wlan_objmgr_pdev *pdev,
 		void *payload);
@@ -1498,6 +1513,18 @@ struct wlan_lmac_if_dbam_rx_ops {
 };
 #endif
 
+/**
+ * struct wlan_lmac_if_sched_mode_rx_ops - defines southbound rx callback for
+ * sched mode of deteministic scheduler
+ * @sched_mode_probe_resp_handler: function pointer to rx sched mode response
+ * event from FW.
+ */
+struct wlan_lmac_if_sched_mode_rx_ops {
+	int (*sched_mode_probe_resp_handler)(
+			struct wlan_objmgr_psoc *psoc,
+			struct wlan_host_sched_mode_probe_resp_event *resp);
+};
+
 #ifdef WLAN_FEATURE_GPIO_CFG
 struct gpio_config_params;
 struct gpio_output_params;
@@ -1583,6 +1610,7 @@ struct wlan_lmac_if_son_rx_ops {
  * @config_set: route son config from cfg80211
  * @config_get: route son config from cfg80211
  * @config_ext_set_get: route extended configs from cfg80211
+ * @get_son_config: get son config
  */
 struct wlan_lmac_if_son_rx_ops {
 	int (*deliver_event)(struct wlan_objmgr_vdev *vdev,
@@ -1601,6 +1629,8 @@ struct wlan_lmac_if_son_rx_ops {
 	int (*config_ext_set_get)(struct wlan_objmgr_vdev *vdev,
 				  void *params,
 				  void *wri);
+	int (*get_son_config)(struct wlan_objmgr_vdev *vdev,
+			      uint32_t data);
 };
 #endif
 
@@ -1631,7 +1661,6 @@ struct wlan_lmac_if_mlo_tx_ops {
 	QDF_STATUS (*send_link_set_bss_params_cmd)(
 			struct wlan_objmgr_psoc *psoc,
 			struct mlo_link_bss_params *param);
-
 #ifdef WLAN_MLO_GLOBAL_SHMEM_SUPPORT
 	struct wlan_lmac_if_global_shmem_local_ops shmem_local_ops;
 #endif
@@ -1657,6 +1686,11 @@ struct wlan_lmac_if_mlo_tx_ops {
 				struct mlo_wsi_link_stats *param);
 };
 
+typedef void (*trace_link_set_active_cb_type)(
+			struct wlan_objmgr_psoc *psoc,
+			struct mlo_link_set_active_param *cmd,
+			struct mlo_link_set_active_resp *event);
+
 /**
  * struct wlan_lmac_if_mlo_rx_ops - defines southbound rx callbacks for mlo
  * @process_link_set_active_resp: function pointer to rx FW events
@@ -1664,10 +1698,12 @@ struct wlan_lmac_if_mlo_tx_ops {
  * @mlo_link_removal_handler: function pointer for MLO link removal handler
  * @process_mlo_link_state_info_event: function pointer for mlo link state
  * @mlo_link_disable_request_handler: function ptr for mlo link disable request
+ * @mlo_3_link_tlt_selection_handler: function pointer for mlo tlt selection
  * @mlo_link_switch_request_handler: Handler function pointer to deliver link
  * switch request params from FW to host.
  * @mlo_link_state_switch_event_handler: Function pointer to handle link state
  * switch event
+ * @trace_link_set_active_cb: callback to trace the set link command and event
  */
 struct wlan_lmac_if_mlo_rx_ops {
 	QDF_STATUS
@@ -1685,6 +1721,11 @@ struct wlan_lmac_if_mlo_rx_ops {
 	QDF_STATUS (*mlo_link_disable_request_handler)(
 			struct wlan_objmgr_psoc *psoc,
 			void *evt_params);
+#ifdef WLAN_FEATURE_11BE_MLO_3_LINK_TX
+	QDF_STATUS (*mlo_3_link_tlt_selection_handler)(
+			struct wlan_objmgr_psoc *psoc,
+			struct mlo_tlt_selection_evt_params *evt_params);
+#endif
 #ifdef WLAN_FEATURE_11BE_MLO_ADV_FEATURE
 	QDF_STATUS
 	(*mlo_link_switch_request_handler)(struct wlan_objmgr_psoc *psoc,
@@ -1693,6 +1734,7 @@ struct wlan_lmac_if_mlo_rx_ops {
 	(*mlo_link_state_switch_event_handler)(struct wlan_objmgr_psoc *psoc,
 					       struct mlo_link_switch_state_info *info);
 #endif /* WLAN_FEATURE_11BE_MLO_ADV_FEATURE */
+	trace_link_set_active_cb_type trace_link_set_active_cb;
 };
 #endif
 
@@ -2075,6 +2117,8 @@ struct wlan_lmac_if_mgmt_txrx_rx_ops {
  * @reg_get_eirp_preferred_support:
  * @reg_r2p_table_update_response_handler: function pointer to handle
  *		rate2power update response from fw.
+ * @reg_is_5dot9_ghz_supported: Function pointer to get the 5.9GHz support
+ * information.
  */
 struct wlan_lmac_if_reg_rx_ops {
 	QDF_STATUS (*master_list_handler)(struct cur_regulatory_info
@@ -2169,6 +2213,7 @@ struct wlan_lmac_if_reg_rx_ops {
 	QDF_STATUS (*reg_r2p_table_update_response_handler)(
 			struct wlan_objmgr_psoc *psoc,
 			uint32_t pdev_id);
+	bool (*reg_is_5dot9_ghz_supported)(struct wlan_objmgr_psoc *psoc);
 };
 
 #ifdef CONVERGED_P2P_ENABLE
@@ -2425,6 +2470,7 @@ struct wlan_lmac_if_cfr_rx_ops {
  * disabled for a given pdev
  * @sptrlro_spectral_is_feature_disabled_psoc: Check if spectral feature is
  * disabled for a given psoc
+ * @sptrlro_scan_complete_event: Trigger spectral scan complete event
  */
 struct wlan_lmac_if_sptrl_rx_ops {
 	void * (*sptrlro_get_pdev_target_handle)(struct wlan_objmgr_pdev *pdev);
@@ -2441,6 +2487,9 @@ struct wlan_lmac_if_sptrl_rx_ops {
 			struct wlan_objmgr_pdev *pdev);
 	bool (*sptrlro_spectral_is_feature_disabled_psoc)(
 			struct wlan_objmgr_psoc *psoc);
+	QDF_STATUS (*sptrlro_scan_complete_event)
+				(struct wlan_objmgr_pdev *pdev,
+				 struct spectral_scan_event *sptrl_event);
 };
 #endif /* WLAN_CONV_SPECTRAL_ENABLE */
 
@@ -2622,7 +2671,7 @@ struct wlan_lmac_if_dfs_rx_ops {
 			struct wlan_objmgr_pdev *pdev,
 			int precac_timeout);
 	QDF_STATUS (*dfs_set_precac_enable)(struct wlan_objmgr_pdev *pdev,
-			uint32_t value);
+			bool precac_en);
 	QDF_STATUS (*dfs_get_agile_precac_enable)(struct wlan_objmgr_pdev *pdev,
 						  bool *buff);
 #ifdef WLAN_DFS_PRECAC_AUTO_CHAN_SUPPORT
@@ -2873,6 +2922,7 @@ struct wlan_lmac_if_green_ap_rx_ops {
  * @twt_rx_ops: twt rx ops
  * @dbam_rx_ops: dbam rx ops
  * @wifi_radar_rx_ops: wifi radar rx ops
+ * @sched_mode_rx_ops: deter sched mode rx ops
  *
  * Callback function tabled to be registered with lmac/wmi.
  * lmac will use the functional table to send events/frames to umac
@@ -2948,6 +2998,7 @@ struct wlan_lmac_if_rx_ops {
 #ifdef WLAN_WIFI_RADAR_ENABLE
 	struct wlan_lmac_if_wifi_radar_rx_ops wifi_radar_rx_ops;
 #endif
+	struct wlan_lmac_if_sched_mode_rx_ops sched_mode_rx_ops;
 };
 
 /* Function pointer to call legacy tx_ops registration in OL/WMA.

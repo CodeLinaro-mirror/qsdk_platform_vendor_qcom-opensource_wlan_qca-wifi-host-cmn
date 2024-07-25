@@ -151,6 +151,9 @@
 /* The eirp power values are in 0.01dBm units */
 #define EIRP_PWR_SCALE 100
 
+#define SP_AP_AND_CLIENT_POWER_DIFF_IN_DBM 6
+#define SP_AP_AND_CLIENT_POWER_DIFF_IN_SCALE 600
+
 extern const struct chan_map *channel_map;
 extern const struct chan_map channel_map_us[];
 extern const struct chan_map channel_map_eu[];
@@ -819,8 +822,10 @@ uint16_t reg_get_band_channel_list(struct wlan_objmgr_pdev *pdev,
  * @band_mask: Input bitmap with band set
  * @channel_list: Pointer to Channel List
  * @in_6g_pwr_type: 6g power type which decides 6G channel list lookup.
+ * @treat_nol_as_enabled: Flag to determine whether to treat NOL channels as
+ * disabled or enabled.
  *
- * Caller function to reg_get_band_from_cur_chan_listto get the primary channel
+ * Caller function to reg_get_band_from_cur_chan_list to get the primary channel
  * list and number of channels (for non-beaconing entities).
  *
  * Return: Number of channels, else 0 to indicate error
@@ -830,7 +835,8 @@ uint16_t reg_get_band_channel_list_for_pwrmode(struct wlan_objmgr_pdev *pdev,
 					       struct regulatory_channel
 					       *channel_list,
 					       enum supported_6g_pwr_types
-					       in_6g_pwr_type);
+					       in_6g_pwr_type,
+					       bool treat_nol_as_enabled);
 #endif
 
 #ifdef CONFIG_REG_CLIENT
@@ -2822,7 +2828,7 @@ enum reg_6g_ap_type reg_get_best_pwr_mode(struct wlan_objmgr_pdev *pdev,
  * @is_client_list_lookup_needed: Boolean to indicate if client list lookup is
  * needed
  * @client_type: Client power type
- *
+ * @is_twice_power: Boolean to indicate EIRP power in 0.5dbm steps
  * Return: EIRP power
  */
 int16_t reg_get_eirp_pwr(struct wlan_objmgr_pdev *pdev, qdf_freq_t freq,
@@ -2830,8 +2836,8 @@ int16_t reg_get_eirp_pwr(struct wlan_objmgr_pdev *pdev, qdf_freq_t freq,
 			 uint16_t bw, enum reg_6g_ap_type ap_pwr_type,
 			 uint16_t in_punc_pattern,
 			 bool is_client_list_lookup_needed,
-			 enum reg_6g_client_type client_type);
-
+			 enum reg_6g_client_type client_type,
+			 bool is_twice_power);
 #else
 static inline
 qdf_freq_t reg_compute_6g_center_freq_from_cfi(uint8_t ieee_6g_cfi)
@@ -3110,6 +3116,23 @@ reg_get_afc_freq_range_and_psd_limits(struct wlan_objmgr_pdev *pdev,
  */
 QDF_STATUS
 reg_get_num_afc_freq_obj(struct wlan_objmgr_pdev *pdev, uint8_t *num_freq_obj);
+
+/**
+ * reg_validate_freq_in_afc_chan_obj() - Check if the AFC power info
+ * channel object has the input frequency's bw opclass.
+ *
+ * @pdev: Pointer to pdev
+ * @primary_freq: Input primary frequency
+ * @center_320: Center frequency of 320 MHz BW
+ * @bw: Bandwidth
+ *
+ * Return: True, if the frequency center is found in AFC response.
+ */
+bool
+reg_validate_freq_in_afc_chan_obj(struct wlan_objmgr_pdev *pdev,
+				  qdf_freq_t primary_freq,
+				  qdf_freq_t center_320,
+				  uint16_t bw);
 #endif
 #endif
 
@@ -3123,6 +3146,7 @@ reg_get_num_afc_freq_obj(struct wlan_objmgr_pdev *pdev, uint8_t *num_freq_obj);
  */
 uint16_t reg_get_max_bw_5G_for_fo(struct wlan_objmgr_pdev *pdev);
 
+#ifdef CONFIG_BAND_6GHZ
 /**
  * reg_get_num_rules_of_ap_pwr_type() - Get the number of reg rules present
  * for a given ap power type
@@ -3134,6 +3158,14 @@ uint16_t reg_get_max_bw_5G_for_fo(struct wlan_objmgr_pdev *pdev);
 uint8_t
 reg_get_num_rules_of_ap_pwr_type(struct wlan_objmgr_pdev *pdev,
 				 enum reg_6g_ap_type ap_pwr_type);
+#else
+static inline uint8_t
+reg_get_num_rules_of_ap_pwr_type(struct wlan_objmgr_pdev *pdev,
+				 enum reg_6g_ap_type ap_pwr_type)
+{
+	return 0;
+}
+#endif
 
 /**
  * reg_process_r2p_table_update_response() - Process the response received from
@@ -3192,4 +3224,43 @@ reg_get_pdev_from_phy_id(struct wlan_objmgr_psoc *psoc, uint8_t phy_id,
 			 struct wlan_lmac_if_reg_tx_ops *reg_tx_ops,
 			 bool is_reg_offload,
 			 wlan_objmgr_ref_dbgid *dbg_id);
+
+/**
+ * reg_find_non_punctured_bw() - Given the input puncture pattern and the
+ * total BW of the channel, find the non-punctured bandwidth.
+ * @bw: Total bandwidth of the channel
+ * @in_punc_pattern: Input puncture pattern
+ *
+ * Return: non-punctured bw in MHz
+ */
+#ifdef WLAN_FEATURE_11BE
+uint16_t
+reg_find_non_punctured_bw(uint16_t bw,  uint16_t in_punc_pattern);
+#else
+static inline uint16_t
+reg_find_non_punctured_bw(uint16_t bw,  uint16_t in_punc_pattern)
+{
+	return bw;
+}
+#endif
+
+#if defined(CONFIG_BAND_6GHZ) && defined(CONFIG_REG_CLIENT)
+/**
+ * reg_is_vlp_depriority_freq() - Check if the frequency is VLP deprority freq.
+ *
+ * @pdev: Pdev object.
+ * @freq: Frequency in MHz.
+ *
+ * Return: True if freq is VLP deprority frequency, else false.
+ */
+bool reg_is_vlp_depriority_freq(struct wlan_objmgr_pdev *pdev,
+				qdf_freq_t freq);
+#else
+static inline bool
+reg_is_vlp_depriority_freq(struct wlan_objmgr_pdev *pdev,
+			   qdf_freq_t freq)
+{
+	return false;
+}
+#endif
 #endif

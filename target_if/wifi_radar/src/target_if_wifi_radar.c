@@ -415,6 +415,9 @@ QDF_STATUS wifi_radar_init_pdev(struct wlan_objmgr_psoc *psoc,
 	pwr->is_wifi_radar_capable = 1;
 	pwr->subbuf_size = STREAMFS_WIFI_RADAR_MAX_SUBBUF;
 	pwr->num_subbufs = STREAMFS_WIFI_RADAR_NUM_SUBBUF;
+	pwr->max_num_ltf_tx = MAX_NUM_LTF_TX;
+	pwr->max_num_skip_ltf_rx = MAX_NUM_SKIP_LTF_RX;
+	pwr->max_num_ltf_accumulation = MAX_NUM_LTF_ACCUMULATION;
 	qdf_spinlock_create(&pwr->cal_status_lock);
 	pwr->cal_status_lock_initialized = true;
 	qdf_spinlock_create(&pwr->header_lock);
@@ -500,10 +503,10 @@ target_if_wifi_radar_capture_and_cal_command
 		wmi_param.num_ltf_tx = params->num_ltf_tx;
 		wmi_param.num_skip_ltf_rx = params->num_skip_ltf_rx;
 		wmi_param.num_ltf_accumulation = params->num_ltf_accumulation;
+		wmi_param.bandwidth = params->bandwidth;
 	}
 
 	if (wmi_param.cmd_type == wmi_host_wifi_radar_capture_enable) {
-		wmi_param.bandwidth = params->bandwidth;
 		wmi_param.periodicity = params->periodicity;
 	}
 
@@ -511,8 +514,6 @@ target_if_wifi_radar_capture_and_cal_command
 
 	if (QDF_IS_STATUS_ERROR(retv))
 		wifi_radar_err("fail to send wifi radar command");
-	else
-		wifi_radar_err("successfully sent wifir radar command");
 
 	return retv;
 }

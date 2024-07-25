@@ -57,6 +57,9 @@
 #include <dp_mon.h>
 #endif
 #include "qdf_ssr_driver_dump.h"
+#ifdef IPA_OFFLOAD
+#include "dp_ipa.h"
+#endif
 
 #ifdef WLAN_FEATURE_STATS_EXT
 #define INIT_RX_HW_STATS_LOCK(_soc) \
@@ -826,7 +829,7 @@ static inline bool dp_skip_rx_mon_ring_mask_set(struct dp_soc *soc)
 {
 	return !!(soc->cdp_soc.ol_ops->get_con_mode() !=
 		 QDF_GLOBAL_MONITOR_MODE &&
-		 !wlan_cfg_get_local_pkt_capture(soc->wlan_cfg_ctx));
+		 !dp_mon_mode_local_pkt_capture(soc));
 }
 #else
 static inline bool dp_skip_rx_mon_ring_mask_set(struct dp_soc *soc)
@@ -1498,6 +1501,48 @@ static void dp_soc_disable_unused_mac_intr_mask(struct dp_soc *soc,
 
 #ifdef IPA_OFFLOAD
 #ifdef IPA_WDI3_VLAN_SUPPORT
+
+#if defined(WLAN_FEATURE_NEAR_FULL_IRQ) && !defined(WLAN_SOFTUMAC_SUPPORT)
+static void dp_soc_reset_ipa_vlan_nf_intr_mask(struct dp_soc *soc)
+{
+	uint8_t *nf_grp_mask = NULL;
+	int grp_index;
+	int mask;
+
+	if (dp_is_reo_ring_num_in_nf_grp1(soc, IPA_ALT_REO_DEST_RING_IDX))
+		nf_grp_mask =
+		&soc->wlan_cfg_ctx->int_rx_ring_near_full_irq_1_mask[0];
+	else if (dp_is_reo_ring_num_in_nf_grp2(soc, IPA_ALT_REO_DEST_RING_IDX))
+		nf_grp_mask =
+		&soc->wlan_cfg_ctx->int_rx_ring_near_full_irq_2_mask[0];
+
+	if (qdf_unlikely(!nf_grp_mask)) {
+		dp_init_debug("%pK: ring_type %d ring_num %d not in nf grp",
+			      soc, REO_DST, IPA_ALT_REO_DEST_RING_IDX);
+		return;
+	}
+
+	grp_index = dp_srng_find_ring_in_mask(IPA_ALT_REO_DEST_RING_IDX,
+					      nf_grp_mask);
+	if (grp_index < 0) {
+		dp_init_debug("%pK: ring_type %d ring_num %d not nf masked",
+			      soc, REO_DST, IPA_ALT_REO_DEST_RING_IDX);
+		return;
+	}
+
+	mask = nf_grp_mask[grp_index];
+	mask &= ~(1 << IPA_ALT_REO_DEST_RING_IDX);
+	nf_grp_mask[grp_index] = mask;
+
+	dp_init_debug("%pK: nf_grp_mask index %d mask %d", soc, grp_index,
+		      mask);
+}
+#else /* !(WLAN_FEATURE_NEAR_FULL_IRQ && !WLAN_SOFTUMAC_SUPPORT) */
+static inline void dp_soc_reset_ipa_vlan_nf_intr_mask(struct dp_soc *soc)
+{
+}
+#endif /* WLAN_FEATURE_NEAR_FULL_IRQ && !WLAN_SOFTUMAC_SUPPORT */
+
 /**
  * dp_soc_reset_ipa_vlan_intr_mask() - reset interrupt mask for IPA offloaded
  *                                     ring for vlan tagged traffic
@@ -1512,6 +1557,8 @@ void dp_soc_reset_ipa_vlan_intr_mask(struct dp_soc *soc)
 
 	if (!wlan_ipa_is_vlan_enabled())
 		return;
+
+	dp_soc_reset_ipa_vlan_nf_intr_mask(soc);
 
 	grp_mask = &soc->wlan_cfg_ctx->int_rx_ring_mask[0];
 
@@ -1532,15 +1579,15 @@ void dp_soc_reset_ipa_vlan_intr_mask(struct dp_soc *soc)
 	 */
 	wlan_cfg_set_rx_ring_mask(soc->wlan_cfg_ctx, group_number, mask);
 }
-#else
-inline
-void dp_soc_reset_ipa_vlan_intr_mask(struct dp_soc *soc)
-{ }
+#else /* !IPA_WDI3_VLAN_SUPPORT */
+inline void dp_soc_reset_ipa_vlan_intr_mask(struct dp_soc *soc)
+{
+}
 #endif /* IPA_WDI3_VLAN_SUPPORT */
-#else
-inline
-void dp_soc_reset_ipa_vlan_intr_mask(struct dp_soc *soc)
-{ }
+#else /* !IPA_OFFLOAD */
+inline void dp_soc_reset_ipa_vlan_intr_mask(struct dp_soc *soc)
+{
+}
 #endif /* IPA_OFFLOAD */
 
 /**
@@ -2405,6 +2452,8 @@ void dp_soc_deinit(void *txrx_soc)
 
 	dp_peer_mec_spinlock_destroy(soc);
 
+	dp_soc_sawf_deinit(soc);
+
 	qdf_nbuf_queue_free(&soc->htt_stats.msg);
 
 	qdf_nbuf_queue_free(&soc->invalid_buf_queue);
@@ -2419,6 +2468,10 @@ void dp_soc_deinit(void *txrx_soc)
 	dp_soc_tx_desc_sw_pools_deinit(soc);
 
 	dp_soc_srng_deinit(soc);
+
+	dp_ipa_uc_detach(soc, NULL);
+	dp_deinit_ipa_rx_alt_refill_buf_ring(soc);
+	dp_deinit_ipa_rx_refill_buf_ring(soc);
 
 	dp_hw_link_desc_ring_deinit(soc);
 
@@ -2779,8 +2832,13 @@ dp_peer_setup_wifi3(struct cdp_soc_t *soc_hdl, uint8_t vdev_id,
 
 	status = dp_peer_mlo_setup(soc, peer, vdev->vdev_id, setup_info);
 	if (QDF_IS_STATUS_ERROR(status)) {
-		dp_peer_err("peer mlo setup failed");
-		qdf_assert_always(0);
+		dp_peer_alert("peer mlo setup failed for link mac : "
+			      QDF_MAC_ADDR_FMT "MLD Mac : " QDF_MAC_ADDR_FMT,
+			      QDF_MAC_ADDR_REF(peer->mac_addr.raw),
+			      QDF_MAC_ADDR_REF(setup_info->mld_peer_mac));
+		status = QDF_STATUS_E_FAILURE;
+		dp_peer_mlo_setup_err_assert();
+		goto fail;
 	}
 
 	if (vdev_opmode != wlan_op_mode_monitor) {
@@ -3448,6 +3506,8 @@ static void dp_soc_cfg_init(struct dp_soc *soc)
 	case TARGET_TYPE_KIWI:
 	case TARGET_TYPE_MANGO:
 	case TARGET_TYPE_PEACH:
+	case TARGET_TYPE_WCN7750:
+	case TARGET_TYPE_QCC2072:
 		soc->ast_override_support = 1;
 		soc->per_tid_basize_max_tid = 8;
 
@@ -3522,6 +3582,7 @@ static void dp_soc_cfg_init(struct dp_soc *soc)
 		soc->features.wds_ext_ast_override_enable = true;
 		break;
 	case TARGET_TYPE_QCA5332:
+	case TARGET_TYPE_QCA5424:
 	case TARGET_TYPE_QCN6432:
 		soc->umac_reset_supported = true;
 		soc->ast_override_support = 1;
@@ -3669,13 +3730,16 @@ void *dp_soc_init(struct dp_soc *soc, HTC_HANDLE htc_handle,
 				     ppeds_attached,
 				     soc->umac_reset_supported);
 
+	/* Reset the cpu ring map if radio is NSS/IPA offloaded */
+	dp_soc_reset_ipa_vlan_intr_mask(soc);
+
 	/* initialize WBM_IDLE_LINK ring */
 	if (dp_hw_link_desc_ring_init(soc)) {
 		dp_init_err("%pK: dp_hw_link_desc_ring_init failed", soc);
 		goto fail3;
 	}
 
-	dp_link_desc_ring_replenish(soc, WLAN_INVALID_PDEV_ID);
+	dp_link_desc_ring_replenish(soc, WLAN_INVALID_PDEV_ID, true);
 
 	if (dp_soc_srng_init(soc)) {
 		dp_init_err("%pK: dp_soc_srng_init failed", soc);
@@ -3704,6 +3768,15 @@ void *dp_soc_init(struct dp_soc *soc, HTC_HANDLE htc_handle,
 			goto fail7;
 		}
 	}
+
+	if (dp_init_ipa_rx_refill_buf_ring(soc))
+		goto fail8;
+
+	if (dp_ipa_ring_resource_setup(soc))
+		goto fail9;
+
+	if (dp_ipa_uc_attach(soc, NULL) != QDF_STATUS_SUCCESS)
+		dp_init_err("%pK: dp_ipa_uc_attach failed", soc);
 
 	wlan_cfg_set_rx_hash(soc->wlan_cfg_ctx,
 			     cfg_get(soc->ctrl_psoc, CFG_DP_RX_HASH));
@@ -3769,6 +3842,7 @@ void *dp_soc_init(struct dp_soc *soc, HTC_HANDLE htc_handle,
 
 	qdf_spinlock_create(&soc->ast_lock);
 	dp_peer_mec_spinlock_create(soc);
+	dp_soc_sawf_init(soc);
 
 	qdf_spinlock_create(&soc->reo_desc_freelist_lock);
 	qdf_list_create(&soc->reo_desc_freelist, REO_DESC_FREELIST_SIZE);
@@ -3803,6 +3877,11 @@ void *dp_soc_init(struct dp_soc *soc, HTC_HANDLE htc_handle,
 	dp_soc_rx_buf_map_lock_init(soc);
 
 	return soc;
+fail9:
+	dp_deinit_ipa_rx_refill_buf_ring(soc);
+fail8:
+	if (soc->arch_ops.txrx_soc_ppeds_stop)
+		soc->arch_ops.txrx_soc_ppeds_stop(soc);
 fail7:
 	dp_soc_tx_desc_sw_pools_deinit(soc);
 fail6:
@@ -4403,6 +4482,8 @@ void dp_soc_cfg_attach(struct dp_soc *soc)
 	case TARGET_TYPE_KIWI:
 	case TARGET_TYPE_MANGO:
 	case TARGET_TYPE_PEACH:
+	case TARGET_TYPE_WCN7750:
+	case TARGET_TYPE_QCC2072:
 		soc->wlan_cfg_ctx->rxdma1_enable = 0;
 		break;
 	case TARGET_TYPE_QCA8074:
@@ -4427,6 +4508,7 @@ void dp_soc_cfg_attach(struct dp_soc *soc)
 	case TARGET_TYPE_QCN9224:
 	case TARGET_TYPE_QCA5332:
 	case TARGET_TYPE_QCN6432:
+	case TARGET_TYPE_QCA5424:
 		wlan_cfg_set_tso_desc_attach_defer(soc->wlan_cfg_ctx, 1);
 		wlan_cfg_set_rxdma1_enable(soc->wlan_cfg_ctx);
 		break;
@@ -4609,5 +4691,26 @@ void dp_soc_reset_dpdk_intr_mask(struct dp_soc *soc)
 		wlan_cfg_set_rx_err_ring_mask(soc->wlan_cfg_ctx,
 					      group_number, 0);
 	}
+}
+#endif
+
+#ifdef WLAN_DP_LOAD_BALANCE_SUPPORT
+int dp_soc_get_ext_grp_id_from_reo_num(struct cdp_soc_t *cdp_soc,
+				       uint8_t reo_num)
+{
+	struct dp_soc *soc = (struct dp_soc *)cdp_soc;
+	struct dp_intr *intr_ctx;
+	int i;
+
+	for (i = 0; i < WLAN_CFG_INT_NUM_CONTEXTS; i++) {
+		intr_ctx = &soc->intr_ctx[i];
+		if (!intr_ctx->rx_ring_mask)
+			continue;
+
+		if (intr_ctx->rx_ring_mask & (1 << reo_num))
+			return i;
+	}
+
+	return -EINVAL;
 }
 #endif

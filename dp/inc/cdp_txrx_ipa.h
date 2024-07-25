@@ -539,7 +539,7 @@ cdp_ipa_setup_iface(ol_txrx_soc_handle soc, char *ifname, uint8_t *mac_addr,
 	}
 
 	if (soc->ops->ipa_ops->ipa_setup_iface)
-		return soc->ops->ipa_ops->ipa_setup_iface(ifname, mac_addr,
+		return soc->ops->ipa_ops->ipa_setup_iface(soc, ifname, mac_addr,
 							  prod_client,
 							  cons_client,
 							  session_id,
@@ -943,6 +943,9 @@ struct addr_params {
 	uint32_t flt_hdl;
 	uint8_t ipa_flt_evnt_required;
 	bool ipa_flt_in_use;
+	qdf_event_t ipa_ctrl_flt_rm_evt;
+	uint16_t req_src;
+	uint8_t ipa_flt_add_success;
 };
 
 struct wifi_dp_flt_setup {
@@ -989,6 +992,7 @@ cdp_ipa_rx_cce_super_rule_setup(ol_txrx_soc_handle soc,
 	return QDF_STATUS_SUCCESS;
 }
 
+#ifdef IPA_OPT_WIFI_DP_CTRL
 static inline QDF_STATUS
 cdp_ipa_tx_super_rule_setup(ol_txrx_soc_handle soc,
 			    void *flt_params)
@@ -1022,6 +1026,22 @@ cdp_ipa_tx_opt_dp_ctrl_pkt(ol_txrx_soc_handle soc,
 								 nbuf);
 	return QDF_STATUS_SUCCESS;
 }
+
+static inline bool
+cdp_ipa_opt_dp_ctrl_debug_enable(ol_txrx_soc_handle soc)
+{
+	if (!soc || !soc->ops || !soc->ops->ipa_ops) {
+		QDF_TRACE(QDF_MODULE_ID_DP, QDF_TRACE_LEVEL_FATAL,
+			  "%s invalid instance", __func__);
+		return false;
+	}
+
+	if (soc->ops->ipa_ops->ipa_tx_opt_dp_ctrl_pkt)
+		return soc->ops->ipa_ops->ipa_opt_dp_ctrl_debug_enable(soc);
+
+	return false;
+}
+#endif
 
 static inline QDF_STATUS
 cdp_ipa_opt_dp_enable_disable_low_power_mode(struct wlan_objmgr_pdev *pdev,
@@ -1084,6 +1104,20 @@ cdp_ipa_opt_dp_enable_disable_low_power_mode(struct wlan_objmgr_pdev *pdev,
 	return status;
 }
 #endif /* IPA_OPT_WIFI_DP */
+#ifndef IPA_OPT_WIFI_DP_CTRL
+static inline QDF_STATUS
+cdp_ipa_tx_opt_dp_ctrl_pkt(ol_txrx_soc_handle soc,
+			   uint8_t vdev_id, qdf_nbuf_t nbuf)
+{
+	return QDF_STATUS_SUCCESS;
+}
+
+static inline bool
+cdp_ipa_opt_dp_ctrl_debug_enable(ol_txrx_soc_handle soc)
+{
+	return false;
+}
+#endif
 
 /**
  * cdp_ipa_get_wdi_version - Get WDI version
@@ -1103,6 +1137,28 @@ cdp_ipa_get_wdi_version(ol_txrx_soc_handle soc, uint8_t *wdi_ver)
 
 	if (soc->ops->ipa_ops->ipa_get_wdi_version)
 		soc->ops->ipa_ops->ipa_get_wdi_version(soc, wdi_ver);
+}
+
+/**
+ * cdp_ipa_check_is_ring_ipa_rx - check rx ring is used by IPA
+ * @soc: data path soc handle
+ * @ring_id: rx ring id
+ *
+ * Return: bool
+ */
+static inline bool
+cdp_ipa_check_is_ring_ipa_rx(ol_txrx_soc_handle soc, uint8_t ring_id)
+{
+	if (!soc || !soc->ops || !soc->ops->ipa_ops) {
+		QDF_TRACE(QDF_MODULE_ID_DP, QDF_TRACE_LEVEL_FATAL,
+			  "%s invalid instance", __func__);
+		return false;
+	}
+
+	if (soc->ops->ipa_ops->ipa_is_ring_ipa_rx)
+		return soc->ops->ipa_ops->ipa_is_ring_ipa_rx(soc, ring_id);
+
+	return false;
 }
 #endif /* IPA_OFFLOAD */
 #endif /* _CDP_TXRX_IPA_H_ */

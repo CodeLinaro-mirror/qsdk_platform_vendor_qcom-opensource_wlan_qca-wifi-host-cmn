@@ -26,6 +26,8 @@
 #include "wlan_ipa_public_struct.h"
 
 #define WLAN_IPA_NBUF_CB_PEER_ID_OFFSET		5
+#define IPA_DEF_PDEV_ID 0
+
 /**
  * wlan_ipa_is_enabled() - Is IPA enabled?
  * @ipa_cfg: IPA config
@@ -854,6 +856,15 @@ void wlan_ipa_cleanup_dev_iface(struct wlan_ipa_priv *ipa_ctx,
 				qdf_netdev_t net_dev, uint8_t session_id);
 
 /**
+ * wlan_ipa_uc_shutdown_opt_dp_ctrl_cleanup() - enables flag to clean filters
+ * in opt_dp_ctrl
+ * @ipa_ctx: IPA context
+ *
+ * Return: None
+ */
+void wlan_ipa_uc_shutdown_opt_dp_ctrl_cleanup(struct wlan_ipa_priv *ipa_ctx);
+
+/**
  * wlan_ipa_uc_ssr_cleanup() - handle IPA UC clean up during SSR
  * @ipa_ctx: IPA context
  *
@@ -990,15 +1001,29 @@ int wlan_ipa_wdi_opt_dpath_ctrl_flt_add_cb(
 			    void *ipa_ctx,
 			    struct ipa_wdi_opt_dpath_flt_add_cb_params *in_out);
 /**
- * wlan_ipa_wdi_opt_dpath_ctrl_flt_rem_cb -remove filter tuple from lce filter
+ * wlan_ipa_wdi_opt_dpath_ctrl_flt_rem_cb_wrapper - callback to remove
+ * filter tuple from lce filter
  * @ipa_ctx: IPA context
  * @in: filter tuple info
  *
  * Return: 0 on success, negative on failure
  */
-int wlan_ipa_wdi_opt_dpath_ctrl_flt_rem_cb(
+int wlan_ipa_wdi_opt_dpath_ctrl_flt_rem_cb_wrapper(
 			   void *ipa_ctx,
 			   struct ipa_wdi_opt_dpath_flt_rem_cb_params *in);
+
+/**
+ * wlan_ipa_wdi_opt_dpath_ctrl_flt_rem_cb -remove filter tuple from lce filter
+ * @ipa_ctx: IPA context
+ * @in: filter tuple info
+ * @source: filter delete caller
+ *
+ * Return: 0 on success, negative on failure
+ */
+int wlan_ipa_wdi_opt_dpath_ctrl_flt_rem_cb(
+			   void *ipa_ctx,
+			   struct ipa_wdi_opt_dpath_flt_rem_cb_params *in,
+			   uint16_t source);
 /**
  * wlan_ipa_wdi_opt_dpath_clk_status_cb - notify clock enable
  * @ipa_ctx: IPA context
@@ -1009,12 +1034,20 @@ int wlan_ipa_wdi_opt_dpath_ctrl_flt_rem_cb(
 int wlan_ipa_wdi_opt_dpath_clk_status_cb(void *ipa_ctx, bool status);
 
 /**
- * wlan_ipa_wdi_opt_dpath_enable_clk_req() - send clock enable request
- *			to ipa
+ * wlan_ipa_wdi_opt_dpath_enable_clk_req() - send clock enable request to ipa
  * @ipa_ctx: IPA context
  *
+ * Return: 0 on success, negative on failure
  */
-void wlan_ipa_wdi_opt_dpath_enable_clk_req(void *ipa_ctx);
+int wlan_ipa_wdi_opt_dpath_enable_clk_req(void *ipa_ctx);
+
+/**
+ * wlan_ipa_wdi_opt_dpath_disable_clk_req() - send clock enable request to ipa
+ * @ipa_ctx: IPA context
+ *
+ * Return: 0 on success, negative on failure
+ */
+int wlan_ipa_wdi_opt_dpath_disable_clk_req(void *ipa_ctx);
 
 /**
  * wlan_ipa_tx_pkt_opt_dp_ctrl() - handle opt_dp_ctrl tx pkt
@@ -1044,7 +1077,12 @@ void wlan_ipa_wdi_opt_dpath_ctrl_notify_flt_install(struct filter_response
  */
 void wlan_ipa_wdi_opt_dpath_ctrl_notify_flt_delete(struct filter_response
 						   *flt_resp_params);
-#endif
+#endif /* IPA_OPT_WIFI_DP_CTRL */
+#else /* !IPA_OPT_WIFI_DP */
+static inline int wlan_ipa_wdi_opt_dpath_flt_rsrv_rel_cb(void *ipa_ctx)
+{
+	return 0;
+}
 #endif /* IPA_OPT_WIFI_DP */
 
 #ifdef IPA_WDI3_TX_TWO_PIPES

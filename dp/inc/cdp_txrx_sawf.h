@@ -101,7 +101,8 @@ cdp_sawf_peer_get_map_conf(ol_txrx_soc_handle soc,
 }
 
 static inline QDF_STATUS
-cdp_sawf_peer_get_msduq_info(ol_txrx_soc_handle soc, uint8_t *mac)
+cdp_sawf_peer_get_msduq_info(ol_txrx_soc_handle soc, char *mac, uint8_t svc_id,
+			     uint8_t debug_level)
 {
 	if (!soc || !soc->ops) {
 		dp_cdp_debug("Invalid Instance");
@@ -114,7 +115,8 @@ cdp_sawf_peer_get_msduq_info(ol_txrx_soc_handle soc, uint8_t *mac)
 		return QDF_STATUS_E_FAILURE;
 	}
 
-	return soc->ops->sawf_ops->sawf_get_peer_msduq_info(soc, mac);
+	return soc->ops->sawf_ops->sawf_get_peer_msduq_info(soc, mac, svc_id,
+							    debug_level);
 }
 
 #ifdef CONFIG_SAWF
@@ -170,6 +172,33 @@ cdp_get_peer_sawf_tx_stats(ol_txrx_soc_handle soc, uint32_t svc_id,
 
 	return soc->ops->sawf_ops->txrx_get_peer_sawf_tx_stats(soc, svc_id,
 							       mac, data);
+}
+
+/**
+ * cdp_get_peer_sawf_msduq_svc_params() - Call to get Peer MSDUQ SVC Info
+ * @soc: soc handle
+ * @mac: peer mac address
+ * @data: opaque pointer
+ *
+ * return: status Success/Failure
+ */
+static inline QDF_STATUS
+cdp_get_peer_sawf_msduq_svc_params(ol_txrx_soc_handle soc, uint8_t *mac,
+				   void *data)
+{
+	if (!soc || !soc->ops) {
+		dp_cdp_debug("Invalid Instance");
+		QDF_BUG(0);
+		return QDF_STATUS_E_FAILURE;
+	}
+
+	if (!soc->ops->sawf_ops ||
+	    !soc->ops->sawf_ops->txrx_get_peer_sawf_msduq_svc_params)
+		return QDF_STATUS_E_FAILURE;
+
+	return soc->ops->sawf_ops->txrx_get_peer_sawf_msduq_svc_params(soc,
+								       mac,
+								       data);
 }
 
 /**
@@ -398,6 +427,7 @@ cdp_sawf_peer_config_ul(ol_txrx_soc_handle soc, uint8_t *mac_addr, uint8_t tid,
  * @start_or_stop: Indication of start or stop
  * @peer_mac: Peer MAC address
  * @peer_id: peer id
+ * @flow_count: flow count
  *
  * Return: QDF_STATUS
  */
@@ -405,7 +435,7 @@ static inline QDF_STATUS
 cdp_sawf_peer_flow_count(ol_txrx_soc_handle soc, uint8_t *mac_addr,
 			 uint8_t svc_id, uint8_t direction,
 			 uint8_t start_or_stop, uint8_t *peer_mac,
-			 uint16_t peer_id)
+			 uint16_t peer_id, uint16_t flow_count)
 {
 	if (!soc || !soc->ops || !soc->ops->sawf_ops ||
 	    !soc->ops->sawf_ops->sawf_peer_flow_count) {
@@ -416,7 +446,7 @@ cdp_sawf_peer_flow_count(ol_txrx_soc_handle soc, uint8_t *mac_addr,
 
 	return soc->ops->sawf_ops->sawf_peer_flow_count
 		(soc, mac_addr, svc_id, direction, start_or_stop, peer_mac,
-								peer_id);
+		 peer_id, flow_count);
 }
 
 /**
@@ -441,6 +471,33 @@ cdp_swaf_peer_sla_configuration(ol_txrx_soc_handle soc, uint8_t *mac_addr,
 							       sla_mask);
 }
 
+/**
+ * cdp_get_peer_sawf_admctrl_stats() - Call to get Peer SAWF AdmCtrl stats
+ * @soc: soc handle
+ * @mac: peer mac address
+ * @data: opaque pointer
+ * @peer_type: peer type
+ *
+ * return: status Success/Failure
+ */
+static inline QDF_STATUS
+cdp_get_peer_sawf_admctrl_stats(ol_txrx_soc_handle soc, uint8_t *mac,
+				void *data, enum cdp_peer_type peer_type)
+{
+	if (!soc || !soc->ops) {
+		dp_cdp_debug("Invalid Instance");
+		QDF_BUG(0);
+		return QDF_STATUS_E_FAILURE;
+	}
+
+	if (!soc->ops->sawf_ops ||
+	    !soc->ops->sawf_ops->txrx_get_peer_sawf_admctrl_stats)
+		return QDF_STATUS_E_FAILURE;
+
+	return soc->ops->sawf_ops->txrx_get_peer_sawf_admctrl_stats(soc, mac,
+								    data,
+								    peer_type);
+}
 #else
 static inline QDF_STATUS
 cdp_sawf_mpdu_stats_req(ol_txrx_soc_handle soc, uint8_t enable)
@@ -471,6 +528,13 @@ cdp_get_peer_sawf_tx_stats(ol_txrx_soc_handle soc, uint32_t svc_id,
 static inline QDF_STATUS
 cdp_swaf_peer_sla_configuration(ol_txrx_soc_handle soc, uint8_t *mac_addr,
 				uint16_t *sla_mask)
+{
+	return QDF_STATUS_E_FAILURE;
+}
+
+static inline QDF_STATUS
+cdp_get_peer_sawf_admctrl_stats(ol_txrx_soc_handle soc, uint8_t *mac,
+				void *data, enum cdp_peer_type peer_type)
 {
 	return QDF_STATUS_E_FAILURE;
 }
@@ -506,6 +570,22 @@ cdp_sawf_3_link_peer_flow_count(ol_txrx_soc_handle soc, uint8_t *mac_addr,
 
 	return soc->ops->sawf_ops->sawf_3_link_peer_flow_count
 		(soc, mac_addr, peer_id, mark_metadata);
+}
+
+static inline QDF_STATUS
+cdp_sawf_3_link_peer_set_tid_weight(ol_txrx_soc_handle soc,
+				    uint8_t *mac_addr,
+				    uint16_t peer_id,
+				    uint8_t tid_weight[])
+{
+	if (!soc || !soc->ops || !soc->ops->sawf_ops ||
+	    !soc->ops->sawf_ops->sawf_3_link_peer_set_tid_weight) {
+		dp_cdp_debug("Invalid Instance");
+		return false;
+	}
+
+	return soc->ops->sawf_ops->sawf_3_link_peer_set_tid_weight
+		(soc, mac_addr, peer_id, tid_weight);
 }
 #endif
 #endif /* _CDP_TXRX_SAWF_H_ */

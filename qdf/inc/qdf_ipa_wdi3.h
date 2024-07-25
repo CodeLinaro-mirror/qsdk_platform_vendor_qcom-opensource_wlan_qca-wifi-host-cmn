@@ -75,6 +75,11 @@ typedef __qdf_ipa_wdi_init_in_params_t qdf_ipa_wdi_init_in_params_t;
 #ifdef IPA_WDS_EASYMESH_FEATURE
 #define QDF_IPA_WDI_INIT_IN_PARAMS_WDS_UPDATE(in_params)	\
 	__QDF_IPA_WDI_INIT_IN_PARAMS_WDS_UPDATE(in_params)
+#if ((LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)) && \
+	(LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)))
+#define QDF_IPA_WDI_INIT_IN_PARAMS_RX_TLV_FORMAT(in_params)	\
+	__QDF_IPA_WDI_INIT_IN_PARAMS_RX_TLV_FORMAT(in_params)
+#endif
 #endif
 
 /**
@@ -552,20 +557,43 @@ static inline int qdf_ipa_wdi_register_flt_cb_v2(
 					     clk_cb);
 }
 
+#ifdef IPA_WDI_OPT_DPATH_CTRL_VER_V2
 /**
  * qdf_ipa_wdi_opt_dpath_notify_ctrl_flt_del_per_inst() - notify IPA with filter
  * delete response for optional wifi ctrl datapath
  * @hdl: ipa hdl
  * @fltr_hdl : filter handle
+ * @code: filter delete status code
  *
  * Return: 0 on success, negative on failure
  */
 static inline int qdf_ipa_wdi_opt_dpath_notify_ctrl_flt_del_per_inst(
-				ipa_wdi_hdl_t hdl, u32 fltr_hdl)
+				ipa_wdi_hdl_t hdl, u32 fltr_hdl,
+				uint16_t code)
 {
 	return __qdf_ipa_wdi_opt_dpath_notify_ctrl_flt_del_per_inst(hdl,
-								    fltr_hdl);
+								    fltr_hdl,
+								    code);
 }
+#else
+/**
+ * qdf_ipa_wdi_opt_dpath_notify_ctrl_flt_del_per_inst() - notify IPA with filter
+ * delete response for optional wifi ctrl datapath
+ * @hdl: ipa hdl
+ * @fltr_hdl : filter handle
+ * @is_success: filter delete status
+ *
+ * Return: 0 on success, negative on failure
+ */
+static inline int qdf_ipa_wdi_opt_dpath_notify_ctrl_flt_del_per_inst(
+				ipa_wdi_hdl_t hdl, u32 fltr_hdl,
+				bool is_success)
+{
+	return __qdf_ipa_wdi_opt_dpath_notify_ctrl_flt_del_per_inst(hdl,
+								    fltr_hdl,
+								    is_success);
+}
+#endif
 
 /**
  * qdf_ipa_wdi_opt_dpath_enable_clk_req - request IPA to enable clock
@@ -578,7 +606,21 @@ static inline int qdf_ipa_wdi_opt_dpath_enable_clk_req(
 {
 	return __qdf_ipa_wdi_opt_dpath_enable_clk_req(hdl);
 }
-#else
+
+/**
+ * qdf_ipa_wdi_opt_dpath_disable_clk_req - request IPA to enable clock
+ * @hdl: ipa hdl
+ *
+ * Return: 0 on success, negative on failure
+ */
+static inline int qdf_ipa_wdi_opt_dpath_disable_clk_req(
+						       ipa_wdi_hdl_t hdl)
+{
+	return __qdf_ipa_wdi_opt_dpath_disable_clk_req(hdl);
+}
+
+#endif
+
 /**
  * qdf_ipa_wdi_register_flt_cb() - register cb functions with IPA
  * for optional wifi datapath
@@ -602,7 +644,6 @@ static inline int qdf_ipa_wdi_register_flt_cb(
 					     flt_add_cb, flt_rem_cb);
 }
 
-#endif
 
 /**
  * ipa_wdi_opt_dpath_notify_flt_rsvd_per_inst() - notify IPA with filter
@@ -650,7 +691,8 @@ static inline int qdf_ipa_wdi_opt_dpath_notify_flt_rlsd_per_inst(
 
 #ifndef IPA_OPT_WIFI_DP_CTRL
 static inline int qdf_ipa_wdi_opt_dpath_notify_ctrl_flt_del_per_inst(
-				ipa_wdi_hdl_t hdl, u32 fltr_hdl)
+				ipa_wdi_hdl_t hdl, u32 fltr_hdl,
+				bool is_success)
 {
 	return 0;
 }

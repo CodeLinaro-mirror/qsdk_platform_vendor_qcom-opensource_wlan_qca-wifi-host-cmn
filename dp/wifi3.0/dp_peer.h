@@ -1548,6 +1548,21 @@ void dp_peer_delete(struct dp_soc *soc,
  */
 void dp_mlo_peer_delete(struct dp_soc *soc, struct dp_peer *peer, void *arg);
 
+/*
+ * dp_get_hw_link_id() - return hw link id
+ * @pdev: DP pdev
+ *
+ * Return: link_id
+ */
+
+static inline uint8_t dp_get_hw_link_id(struct dp_pdev *pdev)
+{
+	if (pdev->soc->arch_ops.get_hw_link_id)
+		return pdev->soc->arch_ops.get_hw_link_id(pdev);
+
+	return 0;
+}
+
 #ifdef WLAN_FEATURE_11BE_MLO
 
 /* is MLO connection mld peer */
@@ -1596,6 +1611,10 @@ dp_link_peer_hash_find_by_chip_id(struct dp_soc *soc,
 
 	return NULL;
 }
+
+static inline void dp_peer_mlo_setup_err_assert(void)
+{
+}
 #else
 static inline uint8_t dp_get_chip_id(struct dp_soc *soc)
 {
@@ -1613,6 +1632,11 @@ dp_link_peer_hash_find_by_chip_id(struct dp_soc *soc,
 	return dp_peer_find_hash_find(soc, peer_mac_addr,
 				      mac_addr_is_aligned,
 				      vdev_id, mod_id);
+}
+
+static inline void dp_peer_mlo_setup_err_assert(void)
+{
+	qdf_assert_always(0);
 }
 #endif
 
@@ -2226,6 +2250,42 @@ void dp_print_mlo_ast_stats_be(struct dp_soc *soc);
  * Return: Link peer Link ID
  */
 uint8_t dp_get_peer_link_id(struct dp_peer *peer);
+
+#ifdef WLAN_FEATURE_11BE_MLO_3_LINK_TX
+/*
+ * dp_peer_3_link_tx_flow_info_init() -initialize the 3 link tx flow info
+ * @peer: Datapath peer
+ *
+ * Return: void
+ */
+static inline void
+dp_peer_3_link_tx_flow_info_init(struct dp_peer *peer)
+{
+	qdf_spinlock_create(&peer->flow_info_lock);
+}
+
+/*
+ * dp_peer_3_link_tx_flow_info_deinit() - destroy the 3 link tx flow info
+ * @peer: Datapath peer
+ *
+ * Return: void
+ */
+static inline void
+dp_peer_3_link_tx_flow_info_deinit(struct dp_peer *peer)
+{
+	qdf_spinlock_destroy(&peer->flow_info_lock);
+}
+#else
+static inline void
+dp_peer_3_link_tx_flow_info_init(struct dp_peer *peer)
+{
+}
+
+static inline void
+dp_peer_3_link_tx_flow_info_deinit(struct dp_peer *peer)
+{
+}
+#endif /* WLAN_FEATURE_11BE_MLO_3_LINK_TX */
 #else
 
 #define IS_MLO_DP_MLD_TXRX_PEER(_peer) false
@@ -2309,6 +2369,10 @@ static inline uint8_t dp_get_chip_id(struct dp_soc *soc)
 	return 0;
 }
 
+static inline void dp_peer_mlo_setup_err_assert(void)
+{
+}
+
 static inline struct dp_peer *
 dp_link_peer_hash_find_by_chip_id(struct dp_soc *soc,
 				  uint8_t *peer_mac_addr,
@@ -2382,6 +2446,16 @@ static inline void dp_print_mlo_ast_stats_be(struct dp_soc *soc)
 static inline uint8_t dp_get_peer_link_id(struct dp_peer *peer)
 {
 	return 0;
+}
+
+static inline void
+dp_peer_3_link_tx_flow_info_init(struct dp_peer *peer)
+{
+}
+
+static inline void
+dp_peer_3_link_tx_flow_info_deinit(struct dp_peer *peer)
+{
 }
 #endif /* WLAN_FEATURE_11BE_MLO */
 

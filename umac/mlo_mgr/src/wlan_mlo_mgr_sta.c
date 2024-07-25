@@ -883,6 +883,8 @@ mlo_prepare_and_send_connect(struct wlan_objmgr_vdev *vdev,
 
 	req.vdev_id = wlan_vdev_get_id(vdev);
 	req.ssid.length = ssid.length;
+	req.chan_freq = link_info.chan_freq;
+	req.link_id =  link_info.link_id;
 	qdf_mem_copy(&req.ssid.ssid, &ssid.ssid, ssid.length);
 	if (mld_addr)
 		qdf_copy_macaddr(&req.mld_addr, mld_addr);
@@ -937,6 +939,17 @@ static void mlo_send_link_connect(struct wlan_objmgr_vdev *vdev,
 
 	if(wlan_vdev_mlme_is_mlo_link_vdev(vdev))
 		return;
+
+	copied_conn_req_lock_acquire(mlo_dev_ctx->sta_ctx);
+	if (!mlo_dev_ctx->sta_ctx->copied_conn_req) {
+		mlo_dev_ctx->sta_ctx->copied_conn_req =
+			qdf_mem_malloc(sizeof(struct wlan_cm_connect_req));
+		if (mlo_dev_ctx->sta_ctx->copied_conn_req) {
+			wlan_cm_get_active_connect_req_param(vdev,
+							     mlo_dev_ctx->sta_ctx->copied_conn_req);
+		}
+	}
+	copied_conn_req_lock_release(mlo_dev_ctx->sta_ctx);
 
 	mlo_sta_get_vdev_list(vdev, &vdev_count, wlan_vdev_list);
 	for (i = 0; i < vdev_count; i++) {
@@ -1255,6 +1268,71 @@ mlo_sta_ignore_link_connect_fail(struct wlan_objmgr_vdev *vdev)
 }
 #endif
 
+#ifdef WLAN_FEATURE_11BE_MLO_ADV_FEATURE
+/**
+ * mlo_mgr_update_ap_mac() - Update AP MAC information
+ * @vdev: Object Manager vdev
+ * @link_id: Link id of the AP MLD link
+ * @ap_link_addr: AP link address
+ *
+ * Update AP MAC for 1 link of AP MLD
+ * For some IoT MLO AP, AP link addr in RNR of beacon are wrong, doesn't
+ * match that of assoc rsp, AP link addr in link info in mlo context of vdev
+ * is got from scan entry, is wrong too, the wrong AP link addr is used to
+ * save PTK, the PTK will be failed to install for can't find BSS peer by
+ * wrong AP link addr.
+ * To fix it, when assoc vdev connected, use partner AP link addr in assoc
+ * rsp to update AP link addr of link info in mlo context of vdev.
+ *
+ * Return: void
+ */
+static void mlo_mgr_update_ap_mac(struct wlan_objmgr_vdev *vdev,
+				  uint8_t link_id,
+				  struct qdf_mac_addr *ap_link_addr)
+{
+	struct mlo_link_info *link_info;
+
+	if (!vdev || !vdev->mlo_dev_ctx || !ap_link_addr)
+		return;
+
+	link_info = mlo_mgr_get_ap_link_by_link_id(vdev->mlo_dev_ctx, link_id);
+	if (!link_info)
+		return;
+
+	qdf_copy_macaddr(&link_info->ap_link_addr, ap_link_addr);
+
+	mlo_debug("update AP link addr link_id: %d, vdev_id:%d, link_addr:"
+		  QDF_MAC_ADDR_FMT,
+		  link_info->link_id, link_info->vdev_id,
+		  QDF_MAC_ADDR_REF(link_info->ap_link_addr.bytes));
+}
+
+static void mlo_mgr_update_parnter_info(struct wlan_objmgr_vdev *vdev,
+				        struct wlan_cm_connect_resp *rsp)
+{
+	struct qdf_mac_addr *ap_link_addr;
+	uint8_t link_id, i;
+	struct mlo_partner_info *partner_info;
+
+	if (wlan_vdev_mlme_is_mlo_link_vdev(vdev))
+		return;
+
+	partner_info = &rsp->ml_parnter_info;
+	for (i = 0; i < partner_info->num_partner_links; i++) {
+		link_id = partner_info->partner_link_info[i].link_id;
+		ap_link_addr =
+			&partner_info->partner_link_info[i].link_addr;
+		mlo_mgr_update_ap_mac(vdev, link_id, ap_link_addr);
+	}
+}
+#else
+static inline
+void mlo_mgr_update_parnter_info(struct wlan_objmgr_vdev *vdev,
+			         struct wlan_cm_connect_resp *rsp)
+{
+}
+#endif
+
 void mlo_sta_link_connect_notify(struct wlan_objmgr_vdev *vdev,
 				 struct wlan_cm_connect_resp *rsp)
 {
@@ -1323,6 +1401,7 @@ void mlo_sta_link_connect_notify(struct wlan_objmgr_vdev *vdev,
 			mlo_update_connected_links_bmap(mlo_dev_ctx,
 							rsp->ml_parnter_info);
 		}
+		mlo_mgr_update_parnter_info(vdev, rsp);
 		mlo_send_link_connect(vdev, rsp);
 	}
 }
@@ -2582,6 +2661,7 @@ static QDF_STATUS
 mlo_sta_handle_ptqm_migration(struct wlan_objmgr_vdev *removal_vdev)
 {
 	struct wlan_objmgr_peer *bss_peer;
+	struct ptqm_peer_migrate_params params = {0};
 
 	if (!wlan_cm_is_vdev_connected(removal_vdev))
 		return QDF_STATUS_E_INVAL;
@@ -2595,8 +2675,13 @@ mlo_sta_handle_ptqm_migration(struct wlan_objmgr_vdev *removal_vdev)
 		!= wlan_vdev_get_link_id(removal_vdev))
 		return QDF_STATUS_SUCCESS;
 
-	return wlan_mlo_set_ptqm_migration(removal_vdev, bss_peer->mlo_peer_ctx,
-					   false, WLAN_LINK_ID_INVALID, true);
+	params.module_id = PTQM_MIGRATION_MODULE_MLR;
+	params.src_link_id = HW_LINK_ID_ANY;
+	params.dst_link_id = HW_LINK_ID_ANY;
+	params.force_mig = true;
+
+	return wlan_ptqm_peer_migrate_req_add(removal_vdev,
+					      bss_peer->mlo_peer_ctx, &params);
 }
 #else
 static QDF_STATUS

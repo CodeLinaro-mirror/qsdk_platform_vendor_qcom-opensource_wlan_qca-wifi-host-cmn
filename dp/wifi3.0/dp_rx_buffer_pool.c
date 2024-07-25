@@ -20,6 +20,10 @@
 #include "dp_rx_buffer_pool.h"
 #include "dp_ipa.h"
 
+#ifdef DP_FEATURE_RX_BUFFER_RECYCLE
+#include "qdf_page_pool.h"
+#endif
+
 #ifndef DP_RX_BUFFER_POOL_SIZE
 #define DP_RX_BUFFER_POOL_SIZE 128
 #endif
@@ -404,3 +408,226 @@ void dp_rx_buffer_pool_deinit(struct dp_soc *soc, u8 mac_id)
 	buff_pool->is_initialized = false;
 }
 #endif /* WLAN_FEATURE_RX_PREALLOC_BUFFER_POOL */
+
+#ifdef DP_FEATURE_RX_BUFFER_RECYCLE
+
+#define DP_RX_PP_PAGE_SIZE		32768
+#define DP_RX_PP_POOL_SIZE_THRES	 4096
+#define DP_RX_PP_AUX_POOL_SIZE           2048
+
+QDF_STATUS
+dp_rx_page_pool_nbuf_alloc_and_map(struct dp_soc *soc,
+				   struct dp_rx_nbuf_frag_info *nbuf_frag_info,
+				   uint32_t mac_id)
+{
+	struct rx_desc_pool *rx_desc_pool = &soc->rx_desc_buf[mac_id];
+	struct dp_rx_page_pool *rx_pp = &soc->rx_pp[mac_id];
+	struct dp_rx_pp_params *pp_params;
+	qdf_page_t page;
+	qdf_nbuf_t nbuf;
+	uint32_t offset;
+	QDF_STATUS ret;
+	int i;
+
+	qdf_spin_lock_bh(&rx_pp->pp_lock);
+
+	pp_params = &rx_pp->main_pool[rx_pp->active_pp_idx];
+	if (!qdf_page_pool_empty(pp_params->pp))
+		goto nbuf_alloc;
+
+	for (i = 0; i < DP_PAGE_POOL_MAX; i++) {
+		pp_params = &rx_pp->main_pool[i];
+
+		if (!pp_params->pp ||
+		    qdf_page_pool_empty(pp_params->pp))
+			continue;
+
+		rx_pp->active_pp_idx = i;
+		goto nbuf_alloc;
+	}
+
+	pp_params = &rx_pp->aux_pool;
+	if (qdf_page_pool_empty(pp_params->pp)) {
+		ret = QDF_STATUS_E_FAILURE;
+		goto out_fail;
+	}
+
+nbuf_alloc:
+	nbuf = qdf_nbuf_page_pool_alloc(soc->osdev, rx_desc_pool->buf_size,
+					RX_BUFFER_RESERVATION,
+					rx_desc_pool->buf_alignment,
+					pp_params->pp, &offset);
+	if (!nbuf) {
+		ret = QDF_STATUS_E_FAILURE;
+		goto out_fail;
+	}
+
+	page = qdf_virt_to_head_page(nbuf->data);
+	nbuf_frag_info->paddr = QDF_NBUF_CB_PADDR(nbuf) =
+		qdf_page_pool_get_dma_addr(page) + offset +
+		qdf_nbuf_headroom(nbuf);
+
+	(nbuf_frag_info->virt_addr).nbuf = nbuf;
+
+	ret = qdf_nbuf_track_map_single(soc->osdev, nbuf, QDF_DMA_FROM_DEVICE);
+	if (!QDF_IS_STATUS_SUCCESS(ret)) {
+		qdf_nbuf_free(nbuf);
+		goto out_fail;
+	}
+
+	dp_ipa_handle_rx_buf_smmu_mapping(soc, nbuf,
+					  rx_desc_pool->buf_size,
+					  true, __func__, __LINE__,
+					  DP_RX_IPA_SMMU_MAP_REPLENISH);
+
+	dp_audio_smmu_map(soc, nbuf, rx_desc_pool->buf_size);
+
+	qdf_spin_unlock_bh(&rx_pp->pp_lock);
+
+	return QDF_STATUS_SUCCESS;
+
+out_fail:
+	qdf_spin_unlock_bh(&rx_pp->pp_lock);
+	return ret;
+}
+
+void dp_rx_page_pool_deinit(struct dp_soc *soc, uint32_t pool_id)
+{
+	struct dp_rx_page_pool *rx_pp = &soc->rx_pp[pool_id];
+	struct dp_rx_pp_params *pp_params;
+	int i;
+
+	rx_pp->active_pp_idx = 0;
+
+	qdf_spin_lock(&rx_pp->pp_lock);
+	for (i = 0; i < DP_PAGE_POOL_MAX; i++) {
+		pp_params = &rx_pp->main_pool[i];
+
+		if (!pp_params->pp)
+			continue;
+
+		pp_params->pool_size = 0;
+		pp_params->pp_size = 0;
+	}
+
+	rx_pp->aux_pool.pool_size = 0;
+	rx_pp->aux_pool.pp_size = 0;
+	qdf_spin_unlock(&rx_pp->pp_lock);
+}
+
+void dp_rx_page_pool_init(struct dp_soc *soc, uint32_t pool_id)
+{
+	struct dp_rx_page_pool *rx_pp = &soc->rx_pp[pool_id];
+
+	rx_pp->active_pp_idx = 0;
+}
+
+void dp_rx_page_pool_free(struct dp_soc *soc, uint32_t pool_id)
+{
+	struct dp_rx_page_pool *rx_pp = &soc->rx_pp[pool_id];
+	struct dp_rx_pp_params *pp_params;
+	int i;
+
+	qdf_spin_lock_bh(&rx_pp->pp_lock);
+	for (i = 0; i < DP_PAGE_POOL_MAX; i++) {
+		pp_params = &rx_pp->main_pool[i];
+
+		if (!pp_params->pp)
+			continue;
+
+		qdf_page_pool_destroy(pp_params->pp);
+		pp_params->pp = NULL;
+	}
+
+	if (rx_pp->aux_pool.pp) {
+		qdf_page_pool_destroy(rx_pp->aux_pool.pp);
+		rx_pp->aux_pool.pp = NULL;
+	}
+	qdf_spin_unlock_bh(&rx_pp->pp_lock);
+
+	qdf_spinlock_destroy(&rx_pp->pp_lock);
+}
+
+QDF_STATUS dp_rx_page_pool_alloc(struct dp_soc *soc, uint32_t pool_id,
+				 uint32_t pool_size)
+{
+	struct dp_rx_page_pool *rx_pp = &soc->rx_pp[pool_id];
+	struct dp_rx_pp_params *pp_params;
+	size_t bufs_per_page;
+	qdf_page_pool_t pp;
+	size_t buf_size;
+	size_t rem_size;
+	size_t pp_size;
+	int pp_count;
+	int i;
+
+	if (pool_size > DP_RX_PP_POOL_SIZE_THRES) {
+		pp_count = pool_size / DP_RX_PP_POOL_SIZE_THRES;
+		rem_size = pool_size % DP_RX_PP_POOL_SIZE_THRES;
+
+		if (rem_size)
+			pp_count++;
+	} else {
+		pp_count = 1;
+		rem_size = pool_size;
+	}
+
+	if (pp_count > DP_PAGE_POOL_MAX) {
+		dp_err("Failed to allocate page pools, invalid pool count %d",
+		       pp_count);
+		return QDF_STATUS_E_FAILURE;
+	}
+
+	qdf_spinlock_create(&rx_pp->pp_lock);
+
+	buf_size = wlan_cfg_rx_buffer_size(soc->wlan_cfg_ctx);
+
+	if (RX_DATA_BUFFER_OPT_ALIGNMENT)
+		buf_size += RX_DATA_BUFFER_OPT_ALIGNMENT - 1;
+	buf_size += QDF_SHINFO_SIZE;
+	buf_size = QDF_NBUF_ALIGN(buf_size);
+
+	bufs_per_page = DP_RX_PP_PAGE_SIZE / buf_size;
+
+	for (i = 0; i < pp_count; i++) {
+		pp_params = &rx_pp->main_pool[i];
+		pool_size = DP_RX_PP_POOL_SIZE_THRES;
+
+		if (i == pp_count - 1 && rem_size)
+			pool_size = rem_size;
+
+		pp_size = pool_size / bufs_per_page;
+		if (pool_size % bufs_per_page)
+			pp_size++;
+
+		pp = qdf_page_pool_create(soc->osdev, pp_size,
+					  DP_RX_PP_PAGE_SIZE);
+		if (!pp)
+			goto out_pp_fail;
+
+		pp_params->pp = pp;
+		pp_params->pool_size = pool_size;
+		pp_params->pp_size = pp_size;
+
+		dp_info("Page pool idx %d pool_size %d pp_size %d", i,
+			pool_size, pp_size);
+	}
+
+	rx_pp->aux_pool.pool_size = DP_RX_PP_AUX_POOL_SIZE;
+	rx_pp->aux_pool.pp_size = rx_pp->aux_pool.pool_size / bufs_per_page;
+	if (rx_pp->aux_pool.pool_size % bufs_per_page)
+		rx_pp->aux_pool.pp_size++;
+
+	rx_pp->aux_pool.pp =
+		qdf_page_pool_create(soc->osdev, rx_pp->aux_pool.pp_size,
+				     DP_RX_PP_PAGE_SIZE);
+	if (!rx_pp->aux_pool.pp)
+		goto out_pp_fail;
+
+	return QDF_STATUS_SUCCESS;
+
+out_pp_fail:
+	dp_rx_page_pool_free(soc, pool_id);
+	return QDF_STATUS_E_FAILURE;
+}
+#endif /* DP_FEATURE_RX_BUFFER_RECYCLE */

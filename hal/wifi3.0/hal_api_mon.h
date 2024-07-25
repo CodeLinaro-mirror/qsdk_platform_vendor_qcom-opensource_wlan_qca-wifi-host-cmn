@@ -1203,18 +1203,20 @@ enum ieee80211_eht_ru_size {
 				 (HAL_EHT_RU_996x3 << HAL_RU_SHIFT(HAL_80_2, 0)) |	\
 				 (HAL_EHT_RU_484 << HAL_RU_SHIFT(HAL_80_3, 0)))
 
-#define HAL_RX_MON_MAX_AGGR_SIZE	128
+#define HAL_RX_MON_MAX_AGGR_SIZE	192
 
 /**
  * struct hal_rx_tlv_aggr_info - Data structure to hold
  *		metadata for aggregatng repeated TLVs
  * @in_progress: Flag to indicate if TLV aggregation is in progress
+ * @rd_idx: idx to current section of TLV
  * @cur_len: Total length of currently aggregated TLV
  * @tlv_tag: TLV tag which is currently being aggregated
  * @buf: Buffer containing aggregated TLV data
  */
 struct hal_rx_tlv_aggr_info {
 	uint8_t in_progress;
+	uint8_t rd_idx;
 	uint16_t cur_len;
 	uint32_t tlv_tag;
 	uint8_t buf[HAL_RX_MON_MAX_AGGR_SIZE];
@@ -1269,6 +1271,7 @@ struct hal_rx_ppdu_info {
 	struct hal_rx_msdu_payload_info msdu_info;
 	struct hal_rx_msdu_payload_info fcs_ok_msdu_info;
 	struct hal_rx_nac_info nac_info;
+	struct hal_rx_nac_info fc_info;
 	/* status ring PPDU start and end state */
 	uint8_t rx_state;
 	/* MU user id for status ring TLV */
@@ -1288,6 +1291,7 @@ struct hal_rx_ppdu_info {
 	uint8_t fcs_err_cnt;
 	/* MPDU FCS passed */
 	bool is_fcs_passed;
+	bool is_drop_ppdu;
 	/* first msdu payload for all mpdus in rx monitor status buffer */
 	struct hal_rx_msdu_payload_info ppdu_msdu_info[HAL_RX_MAX_MPDU_H_PER_STATUS_BUFFER];
 	/* evm info */
@@ -1374,6 +1378,23 @@ hal_rx_status_get_next_tlv(uint8_t *rx_tlv, bool is_tlv_hdr_64_bit) {
 }
 
 /**
+ * hal_rx_parse_eht_sig_hdr()
+ *				    - process eht sig header
+ * @hal_soc: HAL soc handle
+ * @tlv: pointer to EHT SIG TLV buffer
+ * @ppdu_info: pointer to ppdu_info
+ *
+ * Return: None
+ */
+static inline void hal_rx_parse_eht_sig_hdr(struct hal_soc *hal_soc,
+					    uint8_t *tlv,
+					    struct hal_rx_ppdu_info
+					    *ppdu_info)
+{
+	hal_soc->ops->hal_rx_parse_eht_sig_hdr(hal_soc, tlv, (void *)ppdu_info);
+}
+
+/**
  * hal_rx_proc_phyrx_other_receive_info_tlv()
  *				    - process other receive info TLV
  * @hal_soc: HAL soc object
@@ -1390,6 +1411,38 @@ hal_rx_proc_phyrx_other_receive_info_tlv(struct hal_soc *hal_soc,
 {
 	hal_soc->ops->hal_rx_proc_phyrx_other_receive_info_tlv(rx_tlv_hdr,
 							(void *)ppdu_info);
+}
+
+/**
+ * hal_rx_ru_info_details()
+ *				    - process RU info details
+ * @hal_soc: HAL soc object
+ * @rx_tlv_hdr: pointer to TLV header
+ * @ppdu_info: pointer to ppdu_info
+ *
+ * Return: None
+ */
+static inline void
+hal_rx_ru_info_details(struct hal_soc *hal_soc, void *rx_tlv_hdr,
+		       struct hal_rx_ppdu_info *ppdu_info)
+{
+	hal_soc->ops->hal_rx_ru_info_details(rx_tlv_hdr, (void *)ppdu_info);
+}
+
+/**
+ * hal_rx_proc_phyrx_all_sigb_tlv()
+ *				    - process sigb details
+ * @hal_soc: HAL soc object
+ * @rx_tlv_hdr: pointer to TLV header
+ * @ppdu_info: pointer to ppdu_info
+ *
+ * Return: None
+ */
+static inline void
+hal_rx_proc_phyrx_all_sigb_tlv(struct hal_soc *hal_soc, void *rx_tlv_hdr,
+			       struct hal_rx_ppdu_info *ppdu_info)
+{
+	//TODO not yet supported. To be called to set rawdata buffer for MU_SNIF
 }
 
 /**

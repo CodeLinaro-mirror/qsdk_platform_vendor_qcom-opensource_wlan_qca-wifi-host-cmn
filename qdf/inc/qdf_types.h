@@ -60,6 +60,9 @@
 #define CPU_CLUSTER_TYPE_PERF2 2
 #endif
 
+#define qdf_get_current() __qdf_get_current()
+#define qdf_this_cpu_ksoftirqd() __qdf_this_cpu_ksoftirqd()
+
 /**
  * struct qdf_sglist - scatter-gather list
  * @nsegs: total number of segments
@@ -116,6 +119,21 @@ typedef struct qdf_sglist {
  * qdf_toupper - char lower to upper.
  */
 #define qdf_toupper __qdf_toupper
+
+/* set if the flags were changed */
+#define QDF_MONITOR_FLAG_CHANGED __QDF_MONITOR_FLAG_CHANGED
+/* Pass frames with bad FCS */
+#define QDF_MONITOR_FLAG_FCSFAIL __QDF_MONITOR_FLAG_FCSFAIL
+/* Pass frames with bad PLCP */
+#define QDF_MONITOR_FLAG_PLCPFAIL __QDF_MONITOR_FLAG_PLCPFAIL
+/* Pass control frames */
+#define QDF_MONITOR_FLAG_CONTROL __QDF_MONITOR_FLAG_CONTROL
+/* Disable BSSID filtering */
+#define QDF_MONITOR_FLAG_OTHER_BSS __QDF_MONITOR_FLAG_OTHER_BSS
+/* Report frames after processing */
+#define QDF_MONITOR_FLAG_COOK_FRAMES __QDF_MONITOR_FLAG_COOK_FRAMES
+/* Use the configured MAC address and ACK incoming unicast packets */
+#define QDF_MONITOR_FLAG_ACTIVE __QDF_MONITOR_FLAG_ACTIVE
 
 /**
  * enum qdf_buff_type_tx_rx: check buffer type
@@ -221,6 +239,16 @@ typedef __qdf_net_dev_stats qdf_net_dev_stats;
  * pointer to dummy net device
  */
 typedef __qdf_dummy_netdev_t qdf_dummy_netdev_t;
+
+/*
+ * function pointer to compare function
+ */
+typedef __qdf_cmp_func_t qdf_cmp_func_t;
+
+/*
+ * function pointer to swap function
+ */
+typedef __qdf_swap_func_t qdf_swap_func_t;
 
 /**
  * struct qdf_dma_map_info - Information inside a DMA map.
@@ -1113,6 +1141,8 @@ struct qdf_mac_addr {
  * @QDF_PROTO_EAP_WSC_NACK: EAP expanded type WSC NACK
  * @QDF_PROTO_EAP_WSC_DONE: EAP expanded type WSC DONE
  * @QDF_PROTO_EAP_WSC_FRAG_ACK: EAP expanded type WSC frag ACK
+ * @QDF_PROTO_EAPOL_G1: EAPOL Rekey frame 1/2
+ * @QDF_PROTO_EAPOL_G2: EAPOL Rekey frame 2/2
  * @QDF_PROTO_SUBTYPE_MAX: subtype max
  */
 enum qdf_proto_subtype {
@@ -1176,6 +1206,8 @@ enum qdf_proto_subtype {
 	QDF_PROTO_EAP_WSC_NACK,
 	QDF_PROTO_EAP_WSC_DONE,
 	QDF_PROTO_EAP_WSC_FRAG_ACK,
+	QDF_PROTO_EAPOL_G1,
+	QDF_PROTO_EAPOL_G2,
 	QDF_PROTO_SUBTYPE_MAX
 };
 
@@ -1641,6 +1673,8 @@ enum qdf_suspend_type {
  * @QDF_VDEV_ACTIVE_SER_LINK_SWITCH_TIMEOUT: Active link switch cmd in
  * serialization timed out.
  * @QDF_DIRECT_LINK_ADSP_NMI_CRASH: ADSP NMI crash in the context of direct link
+ * @QDF_ENABLE_IRQ_FAILURE: Failed to enable IRQs
+ * @QDF_VDEV_LINK_MISMATCH: Vdev link info mismatch
  */
 enum qdf_hang_reason {
 	QDF_REASON_UNSPECIFIED,
@@ -1686,6 +1720,8 @@ enum qdf_hang_reason {
 	QDF_VDEV_ACTIVE_SER_REASSOC_TIMEOUT,
 	QDF_VDEV_ACTIVE_SER_LINK_SWITCH_TIMEOUT,
 	QDF_DIRECT_LINK_ADSP_NMI_CRASH,
+	QDF_ENABLE_IRQ_FAILURE,
+	QDF_VDEV_LINK_MISMATCH,
 };
 
 /**
@@ -1862,7 +1898,8 @@ enum qdf_iommu_attr {
  * @QDF_DP_RX_DESC_BUF_TYPE: DP RX SW descriptor
  * @QDF_DP_RX_DESC_STATUS_TYPE: DP RX SW descriptor for monitor status
  * @QDF_DP_HW_LINK_DESC_TYPE: DP HW link descriptor
- * @QDF_DP_HW_CC_SPT_PAGE_TYPE: DP pages for HW CC secondary page table
+ * @QDF_DP_TX_HW_CC_SPT_PAGE_TYPE: DP pages for TX HW CC secondary page table
+ * @QDF_DP_RX_HW_CC_SPT_PAGE_TYPE: DP pages for RX HW CC secondary page table
  * @QDF_DP_TX_TCL_DESC_TYPE: DP TCL descriptor
  * @QDF_DP_TX_DIRECT_LINK_CE_BUF_TYPE: DP tx direct link CE source ring buf
  *  pages
@@ -1881,7 +1918,8 @@ enum qdf_dp_desc_type {
 	QDF_DP_RX_DESC_BUF_TYPE,
 	QDF_DP_RX_DESC_STATUS_TYPE,
 	QDF_DP_HW_LINK_DESC_TYPE,
-	QDF_DP_HW_CC_SPT_PAGE_TYPE,
+	QDF_DP_TX_HW_CC_SPT_PAGE_TYPE,
+	QDF_DP_RX_HW_CC_SPT_PAGE_TYPE,
 	QDF_DP_TX_TCL_DESC_TYPE,
 #ifdef FEATURE_DIRECT_LINK
 	QDF_DP_TX_DIRECT_LINK_CE_BUF_TYPE,

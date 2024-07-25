@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2011-2021 The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -275,6 +275,40 @@ QDF_STATUS cm_host_roam_start_fail(struct cnx_mgr *cm_ctx,
 	cm_send_preauth_start_fail(cm_ctx, cm_req->cm_id, reason);
 
 	return QDF_STATUS_SUCCESS;
+}
+
+void
+cm_update_per_peer_crypto_params_for_roam(struct wlan_objmgr_vdev *vdev,
+					  struct cm_roam_req *roam_req)
+{
+	struct security_info *neg_sec_info;
+	uint16_t rsn_caps;
+
+	/* Do only for WPA/WPA2/WPA3 */
+	if (!roam_req->req.crypto.wpa_versions)
+		return;
+
+	/*
+	 * Some non PMF AP misbehave if in assoc req RSN IE contain PMF capable
+	 * bit set. Thus only if AP and self are capable, try PMF connection
+	 * else set PMF as 0. The PMF filtering is already taken care in
+	 * get scan results.
+	 */
+	neg_sec_info = &roam_req->cur_candidate->entry->neg_sec_info;
+	rsn_caps = roam_req->req.crypto.rsn_caps;
+	if (!(neg_sec_info->rsn_caps & WLAN_CRYPTO_RSN_CAP_MFP_ENABLED &&
+	     rsn_caps & WLAN_CRYPTO_RSN_CAP_MFP_ENABLED)) {
+		rsn_caps &= ~WLAN_CRYPTO_RSN_CAP_MFP_ENABLED;
+		rsn_caps &= ~WLAN_CRYPTO_RSN_CAP_MFP_REQUIRED;
+		rsn_caps &= ~WLAN_CRYPTO_RSN_CAP_OCV_SUPPORTED;
+	}
+
+	/* Update the new rsn caps */
+	wlan_crypto_set_vdev_param(vdev, WLAN_CRYPTO_PARAM_RSN_CAP,
+				   rsn_caps);
+
+	cm_update_per_peer_key_mgmt_crypto_params(vdev, neg_sec_info);
+	cm_update_per_peer_ucastcipher_crypto_params(vdev, neg_sec_info);
 }
 #else
 static QDF_STATUS cm_host_roam_start(struct cnx_mgr *cm_ctx,
@@ -898,26 +932,33 @@ QDF_STATUS cm_roam_bss_peer_create_rsp(struct wlan_objmgr_vdev *vdev,
 		return QDF_STATUS_E_INVAL;
 	}
 
-	if (QDF_IS_STATUS_ERROR(status)) {
-		cm_req = cm_get_req_by_cm_id(cm_ctx, cm_id);
-		if (!cm_req)
-			return QDF_STATUS_E_INVAL;
+	if (QDF_IS_STATUS_SUCCESS(status)) {
+		qdf_status = cm_bss_peer_create_resp_mlo_attach(vdev, peer_mac);
+		if (QDF_IS_STATUS_ERROR(qdf_status)) {
+			mlme_cm_bss_peer_delete_req(vdev);
+			goto send_err;
+		}
 
-		return cm_send_reassoc_start_fail(
-				cm_ctx, cm_id,
-				CM_PEER_CREATE_FAILED, false);
+		qdf_status =
+		    cm_sm_deliver_event(vdev,
+					WLAN_CM_SM_EV_BSS_CREATE_PEER_SUCCESS,
+					sizeof(wlan_cm_id), &cm_id);
+
+		if (QDF_IS_STATUS_ERROR(qdf_status)) {
+			mlme_cm_bss_peer_delete_req(vdev);
+			cm_reassoc_handle_event_post_fail(cm_ctx, cm_id);
+		}
+
+		return qdf_status;
 	}
 
-	qdf_status = cm_sm_deliver_event(
-			vdev, WLAN_CM_SM_EV_BSS_CREATE_PEER_SUCCESS,
-			sizeof(wlan_cm_id), &cm_id);
-	if (QDF_IS_STATUS_SUCCESS(qdf_status))
-		return qdf_status;
+send_err:
+	cm_req = cm_get_req_by_cm_id(cm_ctx, cm_id);
+	if (!cm_req)
+		return QDF_STATUS_E_INVAL;
 
-	mlme_cm_bss_peer_delete_req(vdev);
-	cm_reassoc_handle_event_post_fail(cm_ctx, cm_id);
-
-	return qdf_status;
+	return cm_send_reassoc_start_fail(cm_ctx, cm_id,
+					  CM_PEER_CREATE_FAILED, false);
 }
 
 QDF_STATUS cm_roam_disconnect_rsp(struct wlan_objmgr_vdev *vdev,
