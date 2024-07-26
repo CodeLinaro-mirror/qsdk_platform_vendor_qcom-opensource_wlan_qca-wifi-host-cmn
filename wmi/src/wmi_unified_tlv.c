@@ -128,6 +128,7 @@ static const uint32_t peer_param_tlv[] = {
 	[WMI_HOST_PEER_FT_ROAMING_PEER_UPDATE] =
 					WMI_PEER_FT_ROAMING_PEER_UPDATE,
 	[WMI_HOST_PEER_PARAM_DMS_SUPPORT] = WMI_PEER_PARAM_DMS_SUPPORT,
+	[WMI_HOST_PEER_PARAM_UL_OFDMA_RTD] = WMI_PEER_PARAM_UL_OFDMA_RTD,
 };
 
 #define PARAM_MAP(name, NAME) [wmi_ ## name] = WMI_ ##NAME
@@ -468,6 +469,8 @@ static const uint32_t pdev_param_tlv[] = {
 		  PDEV_PARAM_HESIGA_POWER_SCALING),
 	PARAM_MAP(pdev_param_preamble_power_removal,
 		  PDEV_PARAM_PREAMBLE_POWER_REMOVAL),
+        PARAM_MAP(pdev_param_ul_ofdma_rtd,
+                  PDEV_PARAM_UL_OFDMA_RTD),
 
 };
 
