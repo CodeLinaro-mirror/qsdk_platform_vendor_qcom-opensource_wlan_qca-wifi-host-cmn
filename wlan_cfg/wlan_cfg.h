@@ -394,6 +394,7 @@ struct wlan_srng_cfg {
  *  audio
  * @rxmon_mgmt_linearization: Linearize paged rxmon mgmt frame
  * @dp_proto_stats: flag to enable/disable Datapath Protocol stats.
+ * @dp_eapol_stats: flag to enable/disable eapol drop stats
  */
 struct wlan_cfg_dp_soc_ctxt {
 	int num_int_ctxts;
@@ -640,6 +641,9 @@ struct wlan_cfg_dp_soc_ctxt {
 	bool rxmon_mgmt_linearization;
 #ifdef QCA_DP_PROTOCOL_STATS
 	bool dp_proto_stats;
+#endif
+#ifdef DP_TX_SW_DROP_STATS_INC
+	bool dp_eapol_stats;
 #endif
 };
 
@@ -3095,4 +3099,13 @@ bool wlan_cfg_get_rxmon_mgmt_linearization(struct wlan_cfg_dp_soc_ctxt *cfg);
  * Return: bool
  */
 bool wlan_cfg_get_dp_proto_stats(struct wlan_cfg_dp_soc_ctxt *cfg);
+
+/**
+ * wlan_cfg_get_dp_eapol_stats() - Get DP EAPOL drop stats
+ *
+ * @cfg: soc configuration context
+ *
+ * Return: bool
+ */
+bool wlan_cfg_get_dp_eapol_stats(struct wlan_cfg_dp_soc_ctxt *cfg);
 #endif /*__WLAN_CFG_H*/
