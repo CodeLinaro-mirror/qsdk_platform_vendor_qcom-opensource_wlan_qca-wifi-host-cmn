@@ -533,6 +533,8 @@ struct mon_rx_status {
 	struct mon_rx_user_status *rx_user_status;
 	int32_t rssi_offset;
 	bool rssi_dbm_conv_support;
+	bool is_chan_flag_half;
+	bool is_chan_flag_qtr;
 };
 
 /**
