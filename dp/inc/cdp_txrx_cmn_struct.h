@@ -1379,6 +1379,7 @@ enum cdp_pdev_param_type {
 #ifdef IOT_DRONE_MESH
 	CDP_CONFIG_IOT_MESH_EN,
 #endif
+	CDP_MONITOR_CHAN_FLAG,
 };
 
 /**
@@ -1555,6 +1556,7 @@ typedef union cdp_config_param_t {
 	bool cdp_drop_tx_mcast;
 	bool cdp_vdev_tx_to_fw;
 	bool cdp_ast_indication_disable;
+	uint64_t cdp_mon_chan_rate_flag;
 } cdp_config_param_type;
 
 /**

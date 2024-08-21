@@ -763,6 +763,11 @@ dp_rx_mon_process_ppdu_info(struct dp_pdev *pdev,
 					continue;
 				}
 
+				if (pdev->mon_chan_flags & IEEE80211_CHAN_HALF)
+					ppdu_info->rx_status.is_chan_flag_half = true;
+				else if (pdev->mon_chan_flags & IEEE80211_CHAN_QUARTER)
+					 ppdu_info->rx_status.is_chan_flag_qtr = true;
+
 				/* reset mpdu metadata and apply radiotap header over MPDU */
 				qdf_mem_zero(mpdu_meta, sizeof(struct hal_rx_mon_mpdu_info));
 				if (!qdf_nbuf_update_radiotap(&ppdu_info->rx_status,

@@ -992,6 +992,11 @@ dp_tx_mon_send_per_usr_mpdu(struct dp_pdev *pdev,
 			qdf_nbuf_free(buf);
 			continue;
 		}
+		/* update the chan flag for half/qtr rate */
+		if(pdev->mon_chan_flags & IEEE80211_CHAN_HALF)
+			ppdu_info->hal_txmon.rx_status.is_chan_flag_half = true;
+		else if (pdev->mon_chan_flags & IEEE80211_CHAN_QUARTER)
+			ppdu_info->hal_txmon.rx_status.is_chan_flag_qtr = true;
 
 		qdf_nbuf_update_radiotap(&ppdu_info->hal_txmon.rx_status,
 					 buf, qdf_nbuf_headroom(buf));

@@ -3782,6 +3782,7 @@ struct dp_pdev {
 	/* Flag to indicate iot_drone_mesh enabled or not */
 	uint8_t iot_mesh_en;
 #endif
+	uint64_t mon_chan_flags;
 };
 
 struct dp_peer;
