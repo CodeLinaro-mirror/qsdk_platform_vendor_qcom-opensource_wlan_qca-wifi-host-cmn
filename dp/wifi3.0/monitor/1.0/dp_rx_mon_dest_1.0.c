@@ -780,7 +780,7 @@ void dp_rx_mon_dest_process(struct dp_soc *soc, struct dp_intr *int_ctx,
 
 	if (rx_bufs_used) {
 		rx_mon_stats->dest_ppdu_done++;
-		dp_rx_buffers_replenish(soc, mac_id,
+		dp_rx_mon_buffers_replenish(soc, mac_id,
 					dp_rxdma_get_mon_buf_ring(pdev,
 								  mac_for_pdev),
 					dp_rx_get_mon_desc_pool(soc, mac_id,
@@ -825,7 +825,7 @@ dp_rx_pdev_mon_buf_buffers_alloc(struct dp_pdev *pdev, uint32_t mac_id,
 		union dp_rx_desc_list_elem_t *tail = NULL;
 		union dp_rx_desc_list_elem_t *desc_list = NULL;
 
-		status = dp_rx_buffers_replenish(soc, mac_id,
+		status = dp_rx_mon_buffers_replenish(soc, mac_id,
 						 mon_buf_ring,
 						 rx_desc_pool,
 						 num_entries,
@@ -1032,7 +1032,7 @@ dp_mon_dest_srng_drop_for_mac(struct dp_pdev *pdev, uint32_t mac_id,
 	qdf_spin_unlock_bh(&mon_mac->mon_lock);
 
 	if (rx_bufs_used) {
-		dp_rx_buffers_replenish(soc, mac_id,
+		dp_rx_mon_buffers_replenish(soc, mac_id,
 					dp_rxdma_get_mon_buf_ring(pdev, mac_id),
 					rx_desc_pool,
 					rx_bufs_used, &head, &tail, false);
@@ -1180,7 +1180,7 @@ next_entry:
 	}
 
 	if (rx_bufs_used) {
-		dp_rx_buffers_replenish(soc, mac_id,
+		dp_rx_mon_buffers_replenish(soc, mac_id,
 					dp_rxdma_get_mon_buf_ring(pdev, mac_id),
 					rx_desc_pool,
 					rx_bufs_used, &head, &tail, false);

@@ -17,6 +17,13 @@
 #ifndef _DP_RX_MON_1_0_H_
 #define _DP_RX_MON_1_0_H_
 
+#include "dp_types.h"
+#include "qdf_nbuf.h"
+#include "qdf_module.h"
+#include "athdefs.h"
+#include "wlan_cfg.h"
+#include "dp_internal.h"
+#include "dp_rx_buffer_pool.h"
 #include <dp_rx.h>
 /*
  * MON_BUF_MIN_ENTRIES macro defines minimum number of network buffers
@@ -31,6 +38,12 @@
  * RXDMA2SW ring.
  */
 #define MON_DROP_REAP_LIMIT 64
+
+#define dp_rx_mon_buffers_replenish(soc, mac_id, rxdma_srng, rx_desc_pool, \
+				num_buffers, desc_list, tail, req_only) \
+	__dp_rx_mon_buffers_replenish(soc, mac_id, rxdma_srng, rx_desc_pool, \
+				  num_buffers, desc_list, tail, req_only, \
+				  false, __func__)
 
 QDF_STATUS dp_rx_pdev_mon_status_buffers_alloc(struct dp_pdev *pdev,
 					       uint32_t mac_id);
@@ -775,10 +788,9 @@ static inline
 QDF_STATUS dp_rx_mon_alloc_parent_buffer(qdf_nbuf_t *head_msdu)
 {
 	/* reserve 256 bytes for radiotap header */
-	*head_msdu = qdf_nbuf_alloc(NULL, 2 * DP_RX_MON_MAX_RADIO_TAP_HDR,
-				    2 * DP_RX_MON_MAX_RADIO_TAP_HDR,
-				    4, false);
-
+	*head_msdu = qdf_nbuf_alloc_no_recycler(2 * DP_RX_MON_MAX_RADIO_TAP_HDR,
+				2 * DP_RX_MON_MAX_RADIO_TAP_HDR,
+				4);
 	if (!(*head_msdu))
 		return QDF_STATUS_E_FAILURE;
 
@@ -1095,6 +1107,86 @@ struct dp_rx_desc *dp_rx_get_mon_desc(struct dp_soc *soc,
 
 	return soc->arch_ops.dp_rx_desc_cookie_2_va(soc, cookie);
 }
+
+/**
+ * dp_rx_mon_buffer_pool_nbuf_alloc() - Allocate nbuf for buffer replenish,
+ * give nbuf from the pool if allocation fails
+ * @soc: SoC handle
+ * @mac_id: MAC ID
+ * @rx_desc_pool: RX descriptor pool
+ *
+ * Return: nbuf
+ */
+static inline qdf_nbuf_t
+dp_rx_mon_buffer_pool_nbuf_alloc(struct dp_soc *soc, uint32_t mac_id,
+			     struct rx_desc_pool *rx_desc_pool)
+{
+	/* Here qdf_nbuf_alloc_no_recycler allocates the memory using alloc_skb
+	 * and nbuf alloc allocates the memory using net_dev_alloc
+	 */
+	if (wlan_cfg_get_alloc_skb_from_kmem_cache(soc->wlan_cfg_ctx)) {
+		return qdf_nbuf_alloc_no_recycler(rx_desc_pool->buf_size,
+				      RX_BUFFER_RESERVATION,
+				      rx_desc_pool->buf_alignment);
+	} else {
+		return qdf_nbuf_alloc(soc->osdev, rx_desc_pool->buf_size,
+				      RX_BUFFER_RESERVATION,
+				      rx_desc_pool->buf_alignment,
+				      FALSE);
+	}
+}
+
+/**
+ * dp_mon_pdev_nbuf_alloc_and_map_replenish() - Allocate nbuf for desc buffer and
+ *                                          map
+ * @dp_soc: struct dp_soc *
+ * @mac_id: Mac id
+ * @num_entries_avail: num_entries_avail
+ * @nbuf_frag_info_t: nbuf frag info
+ * @dp_pdev: struct dp_pdev *
+ * @rx_desc_pool: Rx desc pool
+ *
+ * Return: QDF_STATUS
+ */
+static inline QDF_STATUS
+dp_mon_pdev_nbuf_alloc_and_map_replenish(struct dp_soc *dp_soc,
+				     uint32_t mac_id,
+				     uint32_t num_entries_avail,
+				     struct dp_rx_nbuf_frag_info *nbuf_frag_info_t,
+				     struct dp_pdev *dp_pdev,
+				     struct rx_desc_pool *rx_desc_pool);
+
+/**
+ * __dp_rx_mon_buffers_replenish() - replenish rxdma monitor ring with rx nbufs
+ *			       called during dp rx initialization
+ *			       and at the end of monitor process.
+ *
+ * @dp_soc: core txrx main context
+ * @mac_id: mac_id which is one of 3 mac_ids
+ * @dp_rxdma_srng: dp rxdma monitor circular ring
+ * @rx_desc_pool: Pointer to free Rx descriptor pool
+ * @num_req_buffers: number of buffer to be replenished
+ * @desc_list: list of descs if called from dp_rx_process
+ *	       or NULL during dp rx initialization or out of buffer
+ *	       interrupt.
+ * @tail: tail of descs list
+ * @req_only: If true don't replenish more than req buffers
+ * @force_replenish: replenish full ring without limit check this
+ *                   this field will be considered only when desc_list
+ *                   is NULL and req_only is false
+ * @func_name: name of the caller function
+ *
+ * Return: return success or failure
+ */
+QDF_STATUS
+__dp_rx_mon_buffers_replenish(struct dp_soc *dp_soc, uint32_t mac_id,
+				struct dp_srng *dp_rxdma_srng,
+				struct rx_desc_pool *rx_desc_pool,
+				uint32_t num_req_buffers,
+				union dp_rx_desc_list_elem_t **desc_list,
+				union dp_rx_desc_list_elem_t **tail,
+				bool req_only, bool force_replenish,
+				const char *func_name);
 
 #ifdef QCA_MONITOR_PKT_SUPPORT
 /*

@@ -2280,6 +2280,10 @@
 	CFG_INI_BOOL("en_rxmon_mgmt_linearization", false, \
 		     "Enable/Disable RxMON mgmt frame linearization")
 
+#define CFG_DP_ALLOC_SKB_FROM_KMEM_CACHE \
+	CFG_INI_BOOL("alloc_skb_from_kmem_cache", false, \
+	"Enable/Disable Allocation of skb from kmem cache")
+
 #define CFG_DP \
 		CFG(CFG_DP_HTT_PACKET_TYPE) \
 		CFG(CFG_DP_INT_BATCH_THRESHOLD_OTHER) \
@@ -2440,5 +2444,6 @@
 		CFG_DP_SAWF_MSDUQ_RECLAIM \
 		CFG_DP_SAWF_RECLAIM_TIMER \
 		CFG_DP_SAWF_MSDUQ_TID_SKID \
-		CFG(CFG_DP_RXMON_MGMT_LINEARIZATION)
+		CFG(CFG_DP_RXMON_MGMT_LINEARIZATION) \
+		CFG(CFG_DP_ALLOC_SKB_FROM_KMEM_CACHE)
 #endif /* _CFG_DP_H_ */

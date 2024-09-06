@@ -1347,6 +1347,260 @@ dp_config_for_nac_rssi(struct cdp_soc_t *cdp_soc,
 }
 #endif
 
+QDF_STATUS
+dp_mon_pdev_nbuf_alloc_and_map_replenish(struct dp_soc *dp_soc,
+				     uint32_t mac_id,
+				     uint32_t num_entries_avail,
+				     struct dp_rx_nbuf_frag_info *nbuf_frag_info_t,
+				     struct dp_pdev *dp_pdev,
+				     struct rx_desc_pool *rx_desc_pool)
+{
+	QDF_STATUS ret = QDF_STATUS_E_FAILURE;
+
+	(nbuf_frag_info_t->virt_addr).nbuf =
+		dp_rx_mon_buffer_pool_nbuf_alloc(dp_soc,
+					     mac_id,
+					     rx_desc_pool);
+	if (!((nbuf_frag_info_t->virt_addr).nbuf)) {
+		dp_err("nbuf alloc failed");
+		DP_STATS_INC(dp_pdev, replenish.nbuf_alloc_fail, 1);
+		return QDF_STATUS_E_NOMEM;
+	}
+
+	ret = dp_rx_buffer_pool_nbuf_map(dp_soc, rx_desc_pool,
+					 nbuf_frag_info_t);
+	if (qdf_unlikely(QDF_IS_STATUS_ERROR(ret))) {
+		dp_rx_buffer_pool_nbuf_free(dp_soc,
+			(nbuf_frag_info_t->virt_addr).nbuf, mac_id);
+		dp_err("nbuf map failed");
+		DP_STATS_INC(dp_pdev, replenish.map_err, 1);
+		return QDF_STATUS_E_FAULT;
+	}
+
+	nbuf_frag_info_t->paddr =
+		qdf_nbuf_get_frag_paddr((nbuf_frag_info_t->virt_addr).nbuf, 0);
+
+	ret = dp_check_paddr(dp_soc, &((nbuf_frag_info_t->virt_addr).nbuf),
+			     &nbuf_frag_info_t->paddr,
+			     rx_desc_pool);
+	if (ret == QDF_STATUS_E_FAILURE) {
+		DP_STATS_INC(dp_pdev, replenish.x86_fail, 1);
+		return QDF_STATUS_E_ADDRNOTAVAIL;
+	}
+
+	return QDF_STATUS_SUCCESS;
+}
+
+QDF_STATUS
+__dp_rx_mon_buffers_replenish(struct dp_soc *dp_soc, uint32_t mac_id,
+				struct dp_srng *dp_rxdma_srng,
+				struct rx_desc_pool *rx_desc_pool,
+				uint32_t num_req_buffers,
+				union dp_rx_desc_list_elem_t **desc_list,
+				union dp_rx_desc_list_elem_t **tail,
+				bool req_only, bool force_replenish,
+				const char *func_name)
+{
+	uint32_t num_alloc_desc;
+	uint16_t num_desc_to_free = 0;
+	struct dp_pdev *dp_pdev = dp_get_pdev_for_lmac_id(dp_soc, mac_id);
+	uint32_t num_entries_avail;
+	uint32_t count;
+	uint32_t extra_buffers;
+	int sync_hw_ptr = 1;
+	struct dp_rx_nbuf_frag_info nbuf_frag_info = {0};
+	void *rxdma_ring_entry;
+	union dp_rx_desc_list_elem_t *next;
+	QDF_STATUS ret;
+	void *rxdma_srng;
+	union dp_rx_desc_list_elem_t *desc_list_append = NULL;
+	union dp_rx_desc_list_elem_t *tail_append = NULL;
+	union dp_rx_desc_list_elem_t *temp_list = NULL;
+
+	rxdma_srng = dp_rxdma_srng->hal_srng;
+
+	if (qdf_unlikely(!dp_pdev)) {
+		dp_rx_err("%pK: pdev is null for mac_id = %d",
+			  dp_soc, mac_id);
+		return QDF_STATUS_E_FAILURE;
+	}
+
+	if (qdf_unlikely(!rxdma_srng)) {
+		dp_rx_debug("%pK: rxdma srng not initialized", dp_soc);
+		DP_STATS_INC(dp_pdev, replenish.rxdma_err, num_req_buffers);
+		return QDF_STATUS_E_FAILURE;
+	}
+
+	dp_verbose_debug("%pK: requested %d buffers for replenish",
+			 dp_soc, num_req_buffers);
+
+	hal_srng_access_start(dp_soc->hal_soc, rxdma_srng);
+
+	num_entries_avail = hal_srng_src_num_avail(dp_soc->hal_soc,
+						   rxdma_srng,
+						   sync_hw_ptr);
+
+	dp_verbose_debug("%pK: no of available entries in rxdma ring: %d",
+			 dp_soc, num_entries_avail);
+
+	if (!req_only && !(*desc_list) &&
+	    (force_replenish || (num_entries_avail >
+	     ((dp_rxdma_srng->num_entries * 3) / 4)))) {
+		num_req_buffers = num_entries_avail;
+		DP_STATS_INC(dp_pdev, replenish.low_thresh_intrs, 1);
+	} else if (num_entries_avail < num_req_buffers) {
+		num_desc_to_free = num_req_buffers - num_entries_avail;
+		num_req_buffers = num_entries_avail;
+	} else if ((*desc_list) &&
+		   dp_rxdma_srng->num_entries - num_entries_avail <
+		   CRITICAL_BUFFER_THRESHOLD) {
+		/* set extra buffers to CRITICAL_BUFFER_THRESHOLD only if
+		 * total buff requested after adding extra buffers is less
+		 * than or equal to num entries available, else set it to max
+		 * possible additional buffers available at that moment
+		 */
+		extra_buffers =
+			((num_req_buffers + CRITICAL_BUFFER_THRESHOLD) > num_entries_avail) ?
+			(num_entries_avail - num_req_buffers) :
+			CRITICAL_BUFFER_THRESHOLD;
+		/* Append some free descriptors to tail */
+		num_alloc_desc =
+			dp_rx_get_free_desc_list(dp_soc, mac_id,
+						 rx_desc_pool,
+						 extra_buffers,
+						 &desc_list_append,
+						 &tail_append);
+
+		if (num_alloc_desc) {
+			temp_list = *desc_list;
+			*desc_list = desc_list_append;
+			tail_append->next = temp_list;
+			num_req_buffers += num_alloc_desc;
+
+			DP_STATS_DEC(dp_pdev,
+				     replenish.free_list,
+				     num_alloc_desc);
+		} else
+			dp_err_rl("%pK:  no free rx_descs in freelist", dp_soc);
+	}
+
+	if (qdf_unlikely(!num_req_buffers)) {
+		num_desc_to_free = num_req_buffers;
+		hal_srng_access_end(dp_soc->hal_soc, rxdma_srng);
+		goto free_descs;
+	}
+
+	/*
+	 * if desc_list is NULL, allocate the descs from freelist
+	 */
+	if (!(*desc_list)) {
+		num_alloc_desc = dp_rx_get_free_desc_list(dp_soc, mac_id,
+							  rx_desc_pool,
+							  num_req_buffers,
+							  desc_list,
+							  tail);
+
+		if (!num_alloc_desc) {
+			dp_rx_err("%pK: no free rx_descs in freelist", dp_soc);
+			DP_STATS_INC(dp_pdev, err.desc_alloc_fail,
+					num_req_buffers);
+			hal_srng_access_end(dp_soc->hal_soc, rxdma_srng);
+			return QDF_STATUS_E_NOMEM;
+		}
+
+		dp_verbose_debug("%pK: %d rx desc allocated", dp_soc,
+				 num_alloc_desc);
+		num_req_buffers = num_alloc_desc;
+	}
+
+
+	count = 0;
+
+	while (count < num_req_buffers) {
+		/* rx_desc.in_use should be zero at this time*/
+		if (dp_assert_always_internal_stat(
+			(!(*desc_list)->rx_desc.in_use), dp_soc,
+					rx.err.rx_desc_in_use)) {
+			count++;
+			*desc_list = (*desc_list)->next;
+			continue;
+		}
+
+		/* Flag is set while pdev rx_desc_pool initialization */
+		if (qdf_unlikely(rx_desc_pool->rx_mon_dest_frag_enable))
+			ret = dp_pdev_frag_alloc_and_map(dp_soc,
+							 &nbuf_frag_info,
+							 dp_pdev,
+							 rx_desc_pool);
+		else
+			ret = dp_mon_pdev_nbuf_alloc_and_map_replenish(dp_soc,
+								   mac_id,
+					num_entries_avail, &nbuf_frag_info,
+					dp_pdev, rx_desc_pool);
+
+		if (qdf_unlikely(QDF_IS_STATUS_ERROR(ret))) {
+			if (qdf_unlikely(ret  == QDF_STATUS_E_FAULT))
+				continue;
+			break;
+		}
+
+		count++;
+
+		rxdma_ring_entry = hal_srng_src_get_next(dp_soc->hal_soc,
+							 rxdma_srng);
+		qdf_assert_always(rxdma_ring_entry);
+
+		next = (*desc_list)->next;
+
+		/* Flag is set while pdev rx_desc_pool initialization */
+		if (qdf_unlikely(rx_desc_pool->rx_mon_dest_frag_enable))
+			dp_rx_desc_frag_prep(&((*desc_list)->rx_desc),
+					     &nbuf_frag_info);
+		else
+			dp_rx_desc_prep(&((*desc_list)->rx_desc),
+					&nbuf_frag_info);
+
+		(*desc_list)->rx_desc.in_use = 1;
+		(*desc_list)->rx_desc.in_err_state = 0;
+		dp_rx_desc_update_dbg_info(&(*desc_list)->rx_desc,
+					   func_name, RX_DESC_REPLENISHED);
+		dp_verbose_debug("rx_netbuf=%pK, paddr=0x%llx, cookie=%d",
+				 nbuf_frag_info.virt_addr.nbuf,
+				 (unsigned long long)(nbuf_frag_info.paddr),
+				 (*desc_list)->rx_desc.cookie);
+
+		hal_rxdma_buff_addr_info_set(dp_soc->hal_soc, rxdma_ring_entry,
+					     nbuf_frag_info.paddr,
+						(*desc_list)->rx_desc.cookie,
+						rx_desc_pool->owner);
+
+		*desc_list = next;
+
+	}
+
+	hal_srng_access_end(dp_soc->hal_soc, rxdma_srng);
+
+	dp_verbose_debug("replenished buffers %d, rx desc added back to free list %u",
+			 count, num_desc_to_free);
+
+	/* No need to count the number of bytes received during replenish.
+	 * Therefore set replenish.pkts.bytes as 0.
+	 */
+	DP_STATS_INC_PKT(dp_pdev, replenish.pkts, count, 0);
+	DP_STATS_INC(dp_pdev, replenish.free_list, num_req_buffers - count);
+
+free_descs:
+	DP_STATS_INC(dp_pdev, buf_freelist, num_desc_to_free);
+	/*
+	 * add any available free desc back to the free list
+	 */
+	if (*desc_list)
+		dp_rx_add_desc_list_to_free_list(dp_soc, desc_list, tail,
+			mac_id, rx_desc_pool);
+
+	return QDF_STATUS_SUCCESS;
+}
+
 /**
  * dp_mon_register_feature_ops_1_0() - register feature ops
  *
