@@ -4788,6 +4788,8 @@ wlan_cfg_soc_attach(struct cdp_ctrl_objmgr_psoc *psoc)
 	wlan_soc_direct_link_cfg_attach(psoc, wlan_cfg_ctx);
 	wlan_cfg_ctx->rxmon_mgmt_linearization =
 		cfg_get(psoc, CFG_DP_RXMON_MGMT_LINEARIZATION);
+	wlan_cfg_ctx->alloc_skb_from_kmem_cache =
+		cfg_get(psoc, CFG_DP_ALLOC_SKB_FROM_KMEM_CACHE);
 	wlan_soc_dp_proto_stats_cfg_attach(psoc, wlan_cfg_ctx);
 
 	return wlan_cfg_ctx;
@@ -6497,3 +6499,9 @@ bool wlan_cfg_get_rxmon_mgmt_linearization(struct wlan_cfg_dp_soc_ctxt *cfg)
 }
 
 qdf_export_symbol(wlan_cfg_get_rxmon_mgmt_linearization);
+
+bool wlan_cfg_get_alloc_skb_from_kmem_cache(struct wlan_cfg_dp_soc_ctxt *cfg)
+{
+	return cfg->alloc_skb_from_kmem_cache;
+}
+qdf_export_symbol(wlan_cfg_get_alloc_skb_from_kmem_cache);

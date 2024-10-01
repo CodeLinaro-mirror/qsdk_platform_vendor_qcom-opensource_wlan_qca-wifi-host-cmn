@@ -394,6 +394,7 @@ struct wlan_srng_cfg {
  *  audio
  * @rxmon_mgmt_linearization: Linearize paged rxmon mgmt frame
  * @dp_proto_stats: flag to enable/disable Datapath Protocol stats.
+ * @alloc_skb_from_kmem_cache: Allocates skb using alloc_skb
  */
 struct wlan_cfg_dp_soc_ctxt {
 	int num_int_ctxts;
@@ -641,6 +642,7 @@ struct wlan_cfg_dp_soc_ctxt {
 #ifdef QCA_DP_PROTOCOL_STATS
 	bool dp_proto_stats;
 #endif
+	bool alloc_skb_from_kmem_cache;
 };
 
 /**
@@ -3095,4 +3097,14 @@ bool wlan_cfg_get_rxmon_mgmt_linearization(struct wlan_cfg_dp_soc_ctxt *cfg);
  * Return: bool
  */
 bool wlan_cfg_get_dp_proto_stats(struct wlan_cfg_dp_soc_ctxt *cfg);
+
+/**
+ *  wlan_cfg_get_alloc_skb_from_kmem_cache () - Get alloc skb from kmem cache
+ *
+ * @cfg: soc configuration context
+ *
+ * Return: bool
+ */
+bool wlan_cfg_get_alloc_skb_from_kmem_cache(struct wlan_cfg_dp_soc_ctxt *cfg);
+
 #endif /*__WLAN_CFG_H*/

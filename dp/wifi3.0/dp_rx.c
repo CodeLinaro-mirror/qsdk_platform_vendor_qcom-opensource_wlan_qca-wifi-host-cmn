@@ -219,60 +219,6 @@ void dp_rx_mark_first_packet_after_wow_wakeup(struct dp_pdev *pdev,
 #endif /* QCA_HOST_MODE_WIFI_DISABLED */
 #endif /* WLAN_SOFTUMAC_SUPPORT */
 
-/**
- * dp_pdev_frag_alloc_and_map() - Allocate frag for desc buffer and map
- *
- * @dp_soc: struct dp_soc *
- * @nbuf_frag_info_t: nbuf frag info
- * @dp_pdev: struct dp_pdev *
- * @rx_desc_pool: Rx desc pool
- *
- * Return: QDF_STATUS
- */
-#ifdef DP_RX_MON_MEM_FRAG
-static inline QDF_STATUS
-dp_pdev_frag_alloc_and_map(struct dp_soc *dp_soc,
-			   struct dp_rx_nbuf_frag_info *nbuf_frag_info_t,
-			   struct dp_pdev *dp_pdev,
-			   struct rx_desc_pool *rx_desc_pool)
-{
-	QDF_STATUS ret = QDF_STATUS_E_FAILURE;
-
-	(nbuf_frag_info_t->virt_addr).vaddr =
-			qdf_frag_alloc(&rx_desc_pool->pf_cache, rx_desc_pool->buf_size);
-
-	if (!((nbuf_frag_info_t->virt_addr).vaddr)) {
-		dp_err("Frag alloc failed");
-		DP_STATS_INC(dp_pdev, replenish.frag_alloc_fail, 1);
-		return QDF_STATUS_E_NOMEM;
-	}
-
-	ret = qdf_mem_map_page(dp_soc->osdev,
-			       (nbuf_frag_info_t->virt_addr).vaddr,
-			       QDF_DMA_FROM_DEVICE,
-			       rx_desc_pool->buf_size,
-			       &nbuf_frag_info_t->paddr);
-
-	if (qdf_unlikely(QDF_IS_STATUS_ERROR(ret))) {
-		qdf_frag_free((nbuf_frag_info_t->virt_addr).vaddr);
-		dp_err("Frag map failed");
-		DP_STATS_INC(dp_pdev, replenish.map_err, 1);
-		return QDF_STATUS_E_FAULT;
-	}
-
-	return QDF_STATUS_SUCCESS;
-}
-#else
-static inline QDF_STATUS
-dp_pdev_frag_alloc_and_map(struct dp_soc *dp_soc,
-			   struct dp_rx_nbuf_frag_info *nbuf_frag_info_t,
-			   struct dp_pdev *dp_pdev,
-			   struct rx_desc_pool *rx_desc_pool)
-{
-	return QDF_STATUS_SUCCESS;
-}
-#endif /* DP_RX_MON_MEM_FRAG */
-
 #ifdef WLAN_FEATURE_DP_RX_RING_HISTORY
 /**
  * dp_rx_refill_ring_record_entry() - Record an entry into refill_ring history
