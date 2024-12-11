@@ -5594,6 +5594,9 @@ typedef enum {
 	wmi_pdev_wifi_radar_cal_completion_status_event_id,
 #endif
 	wmi_sched_mode_probe_resp_event_id,
+#ifdef WLAN_FEATURE_VBSS
+	wmi_vdev_vbss_config_eventid,
+#endif
 	wmi_events_max,
 } wmi_conv_event_id;
 

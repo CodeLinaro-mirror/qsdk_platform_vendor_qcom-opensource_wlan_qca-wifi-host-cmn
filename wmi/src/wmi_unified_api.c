@@ -4288,3 +4288,41 @@ QDF_STATUS wmi_unified_send_opm_stats_cmd(wmi_unified_t wmi_handle,
 	return QDF_STATUS_E_FAILURE;
 }
 #endif
+
+#ifdef WLAN_FEATURE_VBSS
+QDF_STATUS
+wmi_vbss_trigger_move_sta_send(
+			wmi_unified_t wmi_handle,
+			struct win_host_vbss_sta_context *vbss_sta_context)
+{
+	if (wmi_handle->ops->vbss_trigger_move_sta_send)
+		return wmi_handle->ops->vbss_trigger_move_sta_send(
+							wmi_handle,
+							vbss_sta_context);
+	return QDF_STATUS_E_FAILURE;
+}
+
+QDF_STATUS
+wmi_vbss_set_sta_context_send(
+			wmi_unified_t wmi_handle,
+			struct win_host_vbss_sta_context *vbss_sta_context)
+{
+	if (wmi_handle->ops->vbss_set_sta_context_send)
+		return wmi_handle->ops->vbss_set_sta_context_send(
+							wmi_handle,
+							vbss_sta_context);
+	return QDF_STATUS_E_FAILURE;
+}
+
+QDF_STATUS
+wmi_extract_vbss_sta_context(
+			wmi_unified_t wmi_handle, uint8_t *evt_buf,
+			struct win_host_vbss_sta_context *vbss_sta_context)
+{
+	if (wmi_handle->ops->extract_vbss_sta_context)
+		return wmi_handle->ops->extract_vbss_sta_context(
+							wmi_handle, evt_buf,
+							vbss_sta_context);
+	return QDF_STATUS_E_FAILURE;
+}
+#endif
