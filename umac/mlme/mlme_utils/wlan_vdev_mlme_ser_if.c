@@ -106,7 +106,7 @@ wlan_vdev_mlme_ser_stop_bss(struct wlan_serialization_command *cmd)
 	ret = wlan_serialization_request(cmd);
 
 	if (stop_cmd_pending && ret == WLAN_SER_CMD_PENDING)
-		return WLAN_SER_CMD_PENDING;
+		return WLAN_SER_CMD_DENIED_UNSPECIFIED;
 	else
 		return ret;
 }
