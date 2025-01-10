@@ -301,6 +301,7 @@ typedef void (*wlan_objmgr_peer_status_handler)(
  * @WLAN_LL_SAP_ID:             LL SAP reference id
  * @WLAN_COEX_ID:               COEX reference id
  * @WLAN_WIFI_RADAR_ID:         WiFi radar reference id
+ * @WLAN_MLME_MLO_ID            MLME object manager operations MLO VAP reference id
  * @WLAN_REF_ID_MAX:            Max id used to generate ref count tracking array
  */
  /* New value added to the enum must also be reflected in function
@@ -416,6 +417,7 @@ typedef enum {
 	WLAN_LL_SAP_ID        = 105,
 	WLAN_COEX_ID          = 106,
 	WLAN_WIFI_RADAR_ID    = 107,
+	WLAN_MLME_MLO_ID      = 108,
 	WLAN_REF_ID_MAX,
 } wlan_objmgr_ref_dbgid;
 
