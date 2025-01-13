@@ -7138,6 +7138,7 @@ struct target_feature_set {
  * @is_smem_mailbox_supported: Is smem mailbox functionality supported
  * @is_epm_supported: Is epm functionality supported
  * @con_mode_monitor: Device is in Full monitor mode
+ * @vbss_mode_enabled: VBSS functionality enabled mode
  */
 typedef struct {
 	uint32_t num_vdevs;
@@ -7280,6 +7281,9 @@ typedef struct {
 	bool is_epm_supported;
 #endif
 	bool con_mode_monitor;
+#ifdef WLAN_FEATURE_VBSS
+	bool vbss_mode_enabled;
+#endif
 } target_resource_config;
 
 /**
