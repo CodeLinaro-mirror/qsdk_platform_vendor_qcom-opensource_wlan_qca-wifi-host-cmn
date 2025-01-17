@@ -1299,6 +1299,143 @@ static QDF_STATUS mlo_dev_ctx_init(struct wlan_objmgr_vdev *vdev)
 	return status;
 }
 
+static QDF_STATUS mlo_dev_ctx_cp_init(struct wlan_objmgr_vdev *vdev)
+{
+	struct wlan_mlo_dev_context *ml_dev;
+	QDF_STATUS status = QDF_STATUS_SUCCESS;
+	struct qdf_mac_addr *mld_addr;
+	struct mlo_mgr_context *g_mlo_ctx = wlan_objmgr_get_mlo_ctx();
+	uint8_t id = 0;
+	struct wlan_objmgr_psoc *psoc = NULL;
+
+	if (wlan_vdev_mlme_is_mlo_bridge_vdev(vdev)) {
+		status = mlo_add_to_bridge_vdev_list(vdev);
+		if (!QDF_IS_STATUS_SUCCESS(status))
+			mlo_err("Failed to init bridge vap ctx");
+		return status;
+	}
+
+	mld_addr = (struct qdf_mac_addr *)wlan_vdev_mlme_get_mldaddr(vdev);
+	ml_dev = wlan_mlo_get_mld_ctx_by_mldaddr(mld_addr);
+	psoc = wlan_vdev_get_psoc(vdev);
+
+	if (!psoc) {
+		mlo_err("Failed to get psoc");
+		return QDF_STATUS_E_FAILURE;
+	}
+
+	if (ml_dev) {
+		if (mlo_dev_config_check(ml_dev, vdev) != QDF_STATUS_SUCCESS)
+			return QDF_STATUS_E_FAILURE;
+
+		mlo_dev_lock_acquire(ml_dev);
+		while (id < WLAN_UMAC_MLO_MAX_VDEVS) {
+			if (ml_dev->wlan_vdev_list[id]) {
+				id++;
+				continue;
+			}
+
+			ml_dev->wlan_vdev_list[id] = vdev;
+			ml_dev->wlan_vdev_count++;
+			vdev->mlo_dev_ctx = ml_dev;
+
+			if (wlan_vdev_mlme_get_opmode(vdev) == QDF_SAP_MODE)
+				wlan_mlo_vdev_alloc_aid_mgr(ml_dev, vdev);
+
+			break;
+		}
+		mlo_dev_lock_release(ml_dev);
+		return QDF_STATUS_SUCCESS;
+	}
+
+	if (qdf_list_size(&g_mlo_ctx->ml_dev_list) >= WLAN_UMAC_MLO_MAX_DEV) {
+		mlo_err("No more MLD allowed");
+		return QDF_STATUS_E_RESOURCES;
+	}
+
+	/* Create a new ML dev context */
+	ml_dev = qdf_mem_malloc(sizeof(*ml_dev));
+	if (!ml_dev) {
+		mlo_err("Failed to allocate memory for ML dev");
+		return QDF_STATUS_E_NOMEM;
+	}
+
+	qdf_copy_macaddr(&ml_dev->mld_addr, mld_addr);
+	ml_dev->wlan_vdev_list[0] = vdev;
+	ml_dev->wlan_vdev_count++;
+	vdev->mlo_dev_ctx = ml_dev;
+
+	mlo_dev_lock_create(ml_dev);
+	tsf_recalculation_lock_create(ml_dev);
+	if (wlan_vdev_mlme_get_opmode(vdev) == QDF_STA_MODE) {
+		ml_dev->sta_ctx = qdf_mem_malloc(sizeof(struct wlan_mlo_sta));
+		if (!ml_dev->sta_ctx) {
+			tsf_recalculation_lock_destroy(ml_dev);
+			mlo_dev_lock_destroy(ml_dev);
+			qdf_mem_free(ml_dev);
+			return QDF_STATUS_E_NOMEM;
+		}
+		wlan_minidump_log(ml_dev->sta_ctx, sizeof(*ml_dev->sta_ctx),
+				  psoc, WLAN_MD_CP_MLO_STA, "wlan_mlo_sta");
+		copied_conn_req_lock_create(ml_dev->sta_ctx);
+		mlo_sta_reset_requested_emlsr_mode(ml_dev);
+#if defined(WLAN_FEATURE_11BE_MLO) && defined(WLAN_MLO_MULTI_CHIP)
+		ml_dev->bridge_sta_ctx = qdf_mem_malloc(sizeof(struct wlan_mlo_bridge_sta));
+		if (!ml_dev->bridge_sta_ctx) {
+			tsf_recalculation_lock_destroy(ml_dev);
+			mlo_dev_lock_destroy(ml_dev);
+			wlan_minidump_remove(ml_dev->sta_ctx,
+					     sizeof(*ml_dev->sta_ctx), psoc,
+					     WLAN_MD_CP_MLO_STA,
+					     "wlan_mlo_sta");
+			qdf_mem_free(ml_dev->sta_ctx);
+			qdf_mem_free(ml_dev);
+			return QDF_STATUS_E_NOMEM;
+		}
+
+		wlan_minidump_log(ml_dev->bridge_sta_ctx,
+				  sizeof(*ml_dev->bridge_sta_ctx), psoc,
+				  WLAN_MD_CP_MLO_BRG_STA,
+				  "wlan_mlo_bridge_sta");
+#endif
+	} else if (wlan_vdev_mlme_get_opmode(vdev) == QDF_SAP_MODE) {
+		if (mlo_ap_ctx_init(ml_dev) != QDF_STATUS_SUCCESS) {
+			tsf_recalculation_lock_destroy(ml_dev);
+			mlo_dev_lock_destroy(ml_dev);
+			qdf_mem_free(ml_dev);
+			mlo_err("Failed to allocate memory for ap ctx");
+			return QDF_STATUS_E_NOMEM;
+		}
+
+		wlan_minidump_log(ml_dev->ap_ctx, sizeof(*ml_dev->ap_ctx),
+				  psoc, WLAN_MD_CP_MLO_AP, "wlan_mlo_ap");
+	}
+
+	wlan_minidump_log(ml_dev, sizeof(*ml_dev), psoc,
+			  WLAN_MD_CP_MLO_DEV_CTX, "wlan_mlo_dev_context");
+	wlan_minidump_log(g_mlo_ctx, sizeof(*g_mlo_ctx), psoc,
+			  WLAN_MD_CP_MLO_MGR_CTX, "mlo_mgr_context");
+
+	ml_dev->mlo_max_recom_simult_links =
+		WLAN_UMAC_MLO_RECOM_MAX_SIMULT_LINKS_DEFAULT;
+
+	ml_dev->mlo_extmld_cap_advertisement = false;
+
+	mlo_dev_mlpeer_list_init(ml_dev);
+
+	ml_link_lock_acquire(g_mlo_ctx);
+	if (qdf_list_size(&g_mlo_ctx->ml_dev_list) < WLAN_UMAC_MLO_MAX_DEV)
+		qdf_list_insert_back(&g_mlo_ctx->ml_dev_list, &ml_dev->node);
+	ml_link_lock_release(g_mlo_ctx);
+
+	mlo_t2lm_ctx_init(ml_dev, vdev);
+	mlo_epcs_ctx_init(ml_dev);
+	mlo_ptqm_migration_init(ml_dev);
+	mlo_mgr_link_switch_init(psoc, ml_dev);
+
+	return status;
+}
+
 #ifdef QCA_SUPPORT_PRIMARY_LINK_MIGRATE
 /**
  * mlo_ptqm_migration_deinit() - API to deinitialize ptqm migration timer
@@ -1479,6 +1616,119 @@ static QDF_STATUS mlo_dev_ctx_deinit(struct wlan_objmgr_vdev *vdev)
 	return status;
 }
 
+static QDF_STATUS mlo_dev_ctx_cp_deinit(struct wlan_objmgr_vdev *vdev)
+{
+	struct wlan_mlo_dev_context *ml_dev;
+	QDF_STATUS status = QDF_STATUS_SUCCESS;
+	struct qdf_mac_addr *mld_addr;
+	struct mlo_mgr_context *g_mlo_ctx = wlan_objmgr_get_mlo_ctx();
+	uint8_t id = 0;
+	struct wlan_cm_connect_req *connect_req;
+	struct wlan_objmgr_psoc *psoc = NULL;
+
+	mld_addr = (struct qdf_mac_addr *)wlan_vdev_mlme_get_mldaddr(vdev);
+	ml_dev = wlan_mlo_get_mld_ctx_by_mldaddr(mld_addr);
+	psoc = wlan_vdev_get_psoc(vdev);
+
+	if (!psoc) {
+		mlo_err("Failed to get psoc");
+		return QDF_STATUS_E_FAILURE;
+	}
+
+	if (!ml_dev) {
+		mlo_err("Failed to get MLD dev context by mld addr "QDF_MAC_ADDR_FMT,
+			QDF_MAC_ADDR_REF(mld_addr->bytes));
+		if (!vdev->mlo_dev_ctx) {
+			mlo_err("Failed to get MLD dev context from vdev");
+			return QDF_STATUS_SUCCESS;
+		}
+		ml_dev = vdev->mlo_dev_ctx;
+	}
+
+	mlo_debug("deleting vdev from MLD device ctx "QDF_MAC_ADDR_FMT,
+		  QDF_MAC_ADDR_REF(mld_addr->bytes));
+
+	wlan_minidump_remove(ml_dev, sizeof(*ml_dev), psoc,
+			     WLAN_MD_CP_MLO_DEV_CTX, "wlan_mlo_dev_context");
+	wlan_minidump_remove(g_mlo_ctx, sizeof(*g_mlo_ctx), psoc,
+			     WLAN_MD_CP_MLO_MGR_CTX, "mlo_mgr_context");
+
+	mlo_dev_lock_acquire(ml_dev);
+	while (id < WLAN_UMAC_MLO_MAX_VDEVS) {
+		if (ml_dev->wlan_vdev_list[id] == vdev) {
+			if (wlan_vdev_mlme_get_opmode(vdev) ==
+							QDF_SAP_MODE)
+				wlan_mlo_vdev_free_aid_mgr(ml_dev,
+							   vdev);
+			ml_dev->wlan_vdev_list[id] = NULL;
+			ml_dev->wlan_vdev_count--;
+			vdev->mlo_dev_ctx = NULL;
+			break;
+		}
+		id++;
+	}
+	mlo_dev_lock_release(ml_dev);
+
+	if (wlan_vdev_mlme_is_mlo_bridge_vdev(vdev)) {
+		status = mld_delete_from_bridge_vdev_list(vdev);
+		if (!QDF_IS_STATUS_SUCCESS(status))
+			mlo_err("Failed to deinit bridge vap ctx");
+	}
+
+	ml_link_lock_acquire(g_mlo_ctx);
+	if (!ml_dev->wlan_vdev_count && !ml_dev->wlan_bridge_vdev_count) {
+		if (ml_dev->ap_ctx)
+			mlo_ap_ctx_deinit(ml_dev);
+
+		mlo_dev_mlpeer_list_deinit(ml_dev);
+		qdf_list_remove_node(&g_mlo_ctx->ml_dev_list,
+				     &ml_dev->node);
+		if (wlan_vdev_mlme_get_opmode(vdev) == QDF_STA_MODE) {
+			connect_req = ml_dev->sta_ctx->connect_req;
+			wlan_cm_free_connect_req(connect_req);
+
+			if (ml_dev->sta_ctx->disconn_req)
+				qdf_mem_free(ml_dev->sta_ctx->disconn_req);
+
+			if (ml_dev->sta_ctx->assoc_rsp.ptr)
+				qdf_mem_free(ml_dev->sta_ctx->assoc_rsp.ptr);
+
+			ml_free_copied_reassoc_rsp(ml_dev->sta_ctx);
+
+			copied_conn_req_lock_destroy(ml_dev->sta_ctx);
+			wlan_minidump_remove(ml_dev->sta_ctx,
+					     sizeof(*ml_dev->sta_ctx), psoc,
+					     WLAN_MD_CP_MLO_STA,
+					     "wlan_mlo_sta");
+			qdf_mem_free(ml_dev->sta_ctx);
+			ml_dev->sta_ctx = NULL;
+#if defined(WLAN_FEATURE_11BE_MLO) && defined(WLAN_MLO_MULTI_CHIP)
+			wlan_minidump_remove(ml_dev->bridge_sta_ctx,
+					     sizeof(*ml_dev->bridge_sta_ctx),
+					     psoc, WLAN_MD_CP_MLO_BRG_STA,
+					     "wlan_mlo_bridge_sta");
+			qdf_mem_free(ml_dev->bridge_sta_ctx);
+#endif
+		}
+
+		else if (wlan_vdev_mlme_get_opmode(vdev) == QDF_SAP_MODE) {
+			wlan_minidump_remove(ml_dev->ap_ctx,
+					     sizeof(*ml_dev->ap_ctx), psoc,
+					     WLAN_MD_CP_MLO_AP, "wlan_mlo_ap");
+			qdf_mem_free(ml_dev->ap_ctx);
+		}
+		mlo_ptqm_migration_deinit(ml_dev);
+		mlo_mgr_link_switch_deinit(ml_dev);
+		mlo_t2lm_ctx_deinit(vdev, ml_dev);
+		mlo_epcs_ctx_deinit(ml_dev);
+		tsf_recalculation_lock_destroy(ml_dev);
+		mlo_dev_lock_destroy(ml_dev);
+		qdf_mem_free(ml_dev);
+	}
+	ml_link_lock_release(g_mlo_ctx);
+	return status;
+}
+
 QDF_STATUS wlan_mlo_mgr_vdev_created_notification(struct wlan_objmgr_vdev *vdev,
 						  void *arg_list)
 {
@@ -1566,6 +1816,27 @@ QDF_STATUS wlan_mlo_mgr_mld_vdev_attach(struct wlan_objmgr_vdev *vdev,
 	return status;
 }
 
+QDF_STATUS wlan_mlo_mgr_mld_vdev_cp_attach(struct wlan_objmgr_vdev *vdev,
+					struct qdf_mac_addr *mld_addr)
+{
+	QDF_STATUS status = QDF_STATUS_SUCCESS;
+	struct wlan_objmgr_psoc *psoc = NULL;
+
+	psoc = wlan_vdev_get_psoc(vdev);
+	if (!psoc) {
+		mlo_err("Failed to get psoc");
+		return QDF_STATUS_E_FAILURE;
+	}
+
+	wlan_vdev_obj_lock(vdev);
+	wlan_vdev_mlme_set_mldaddr(vdev, (uint8_t *)&mld_addr->bytes[0]);
+	wlan_vdev_obj_unlock(vdev);
+
+	status = mlo_dev_ctx_cp_init(vdev);
+
+	return status;
+}
+
 QDF_STATUS wlan_mlo_mgr_mld_vdev_detach(struct wlan_objmgr_vdev *vdev)
 {
 	QDF_STATUS status = QDF_STATUS_SUCCESS;
@@ -1592,6 +1863,31 @@ QDF_STATUS wlan_mlo_mgr_mld_vdev_detach(struct wlan_objmgr_vdev *vdev)
 			QDF_MAC_ADDR_REF(wlan_vdev_mlme_get_macaddr(vdev)),
 			QDF_MAC_ADDR_REF(mld_addr->bytes));
 	}
+
+	wlan_vdev_obj_lock(vdev);
+	wlan_vdev_mlme_reset_mldaddr(vdev);
+	wlan_vdev_mlme_op_flags_clear(vdev, WLAN_VDEV_OP_MLO_REMOVE_LINK_VDEV);
+	wlan_vdev_obj_unlock(vdev);
+
+	return status;
+}
+
+QDF_STATUS wlan_mlo_mgr_mld_vdev_cp_detach(struct wlan_objmgr_vdev *vdev)
+{
+	QDF_STATUS status = QDF_STATUS_SUCCESS;
+	struct qdf_mac_addr *mld_addr;
+	struct wlan_objmgr_psoc *psoc = NULL;
+
+	psoc = wlan_vdev_get_psoc(vdev);
+	if (!psoc) {
+		mlo_err("Failed to get psoc");
+		return QDF_STATUS_E_FAILURE;
+	}
+
+	status = mlo_dev_ctx_cp_deinit(vdev);
+
+	/* Detach DP vdev from DP MLO Device Context */
+	mld_addr = (struct qdf_mac_addr *)wlan_vdev_mlme_get_mldaddr(vdev);
 
 	wlan_vdev_obj_lock(vdev);
 	wlan_vdev_mlme_reset_mldaddr(vdev);
