@@ -6027,6 +6027,8 @@ typedef enum {
 		   VDEV_PARAM_PURE_11AX_MODE),
 	VDEV_PARAM(vdev_param_he_ulofdma_dcm,
 		   VDEV_PARAM_HE_ULOFDMA_DCM),
+	VDEV_PARAM(vdev_param_chanbw_set,
+		   VDEV_PARAM_CHANBW_SET),
 	vdev_param_max,
 } wmi_conv_vdev_param_id;
 

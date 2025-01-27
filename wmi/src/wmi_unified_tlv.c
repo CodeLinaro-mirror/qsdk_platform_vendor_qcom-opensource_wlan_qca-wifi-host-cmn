@@ -761,6 +761,8 @@ static const uint32_t vdev_param_tlv[] = {
 		  VDEV_PARAM_PURE_11AX_MODE),
 	PARAM_MAP(vdev_param_he_ulofdma_dcm,
 		  VDEV_PARAM_HE_ULOFDMA_DCM),
+	PARAM_MAP(vdev_param_chanbw_set,
+		  VDEV_PARAM_CHANBW_SET),
 };
 #endif
 
