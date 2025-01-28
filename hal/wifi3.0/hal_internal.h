@@ -1498,6 +1498,8 @@ struct hal_hw_txrx_ops {
 						    uint32_t cmem_ba,
 						    uint32_t flow_idx,
 						    uint8_t reo_dest_ind);
+	void (*hal_rx_get_pn)(hal_soc_handle_t hal_soc_hdl,
+			      void *hw_qdesc_vaddr, uint32_t *rx_pn_buf);
 };
 
 /**
