@@ -992,6 +992,19 @@ QDF_STATUS wlan_mlo_mgr_mld_vdev_attach(struct wlan_objmgr_vdev *vdev,
 					struct qdf_mac_addr *mld_addr);
 
 /**
+ * wlan_mlo_mgr_mld_vdev_cp_attach() - Attach CP VDEV to MLD
+ * @vdev: VDEV object
+ * @mld_addr: MLD address of MLD, where this VDEV should be attached
+ *
+ * API to set MLD MAC address and  Attaches VDEV to existing MLD.
+ *
+ * Return: QDF_STATUS
+ */
+
+QDF_STATUS wlan_mlo_mgr_mld_vdev_cp_attach(struct wlan_objmgr_vdev *vdev,
+					   struct qdf_mac_addr *mld_addr);
+
+/**
  * wlan_mlo_mgr_mld_vdev_detach() - Detach VDEV from MLD
  * @vdev: VDEV object
  *
@@ -1000,6 +1013,16 @@ QDF_STATUS wlan_mlo_mgr_mld_vdev_attach(struct wlan_objmgr_vdev *vdev,
  * Return: QDF_STATUS
  */
 QDF_STATUS wlan_mlo_mgr_mld_vdev_detach(struct wlan_objmgr_vdev *vdev);
+
+/**
+ * wlan_mlo_mgr_mld_vdev_cp_detach() - Detach CP VDEV from MLD
+ * @vdev: VDEV object
+ *
+ * API to reset MLD MAC address and  Detaches VDEV from its MLD.
+ *
+ * Return: QDF_STATUS
+ */
+QDF_STATUS wlan_mlo_mgr_mld_vdev_cp_detach(struct wlan_objmgr_vdev *vdev);
 
 #ifdef WLAN_MLO_MULTI_CHIP
 /**
