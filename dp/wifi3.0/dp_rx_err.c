@@ -48,6 +48,8 @@
 	__QDF_TRACE_RL(QDF_TRACE_LEVEL_INFO_HIGH, QDF_MODULE_ID_DP_RX_ERROR, ## params)
 #define dp_rx_err_debug(params...) QDF_TRACE_DEBUG(QDF_MODULE_ID_DP_RX_ERROR, params)
 
+#define MAX_RING_FULL_WAIT_CNT 200
+
 #ifndef QCA_HOST_MODE_WIFI_DISABLED
 
 
