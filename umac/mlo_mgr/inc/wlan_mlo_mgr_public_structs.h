@@ -1420,6 +1420,23 @@ struct wlan_mlo_msd_cap {
 };
 
 /**
+ * struct wlan_mlo_extmld_cap - Extended MLD Capabilities and
+ * Operations Info of MLD
+ * @op_update_para_support: Support of operation parameter update negotiation
+ * @recommended_max_simultaneous_links: Recommended Max Simultaneous Links
+ * @nstr_status_update_support: NSTR Status Update support
+ * @emlsr_one_link_support: EMLSR on one link supoort
+ * @btm_recommended_for_multi_ap: BTM recommendation support for Multi-AP
+ */
+struct wlan_mlo_extmld_cap {
+	uint16_t op_update_para_support:1,
+		 recommended_max_simultaneous_links:4,
+		 nstr_status_update_support:1,
+		 emlsr_one_link_support:1,
+		 btm_recommended_for_multi_ap:1;
+};
+
+/**
  * struct wlan_mlo_mld_cap - MLD capabilities of MLD
  * @max_simult_link: Maximum number of simultaneous links
  * @srs_support: SRS support
