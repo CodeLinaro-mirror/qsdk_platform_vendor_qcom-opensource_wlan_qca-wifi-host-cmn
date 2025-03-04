@@ -729,6 +729,7 @@ enum vdev_start_resp_type {
  * @mlme_vdev_notify_mlo_sync_wait_entry:
  * @mlme_vdev_notify_link_update_event: callback for t2lm link enable/
  *                                           disable event
+ * @mlme_vdev_notify_start_removal:     callback to remove start bss from AQ
  */
 struct vdev_mlme_ops {
 	QDF_STATUS (*mlme_vdev_validate_basic_params)(
@@ -821,6 +822,7 @@ struct vdev_mlme_ops {
 	QDF_STATUS (*mlme_vdev_notify_link_update_event)(
 				struct wlan_objmgr_vdev *vdev,
 				void *t2lm);
+	void (*mlme_vdev_notify_start_removal)(struct wlan_objmgr_vdev *vdev);
 };
 
 /**
