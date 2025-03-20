@@ -3058,6 +3058,42 @@ void target_psoc_get_twt_ack_cap(struct target_psoc_info *psoc_info, bool *val)
 }
 
 /**
+ * target_psoc_set_twt_flexi_cap() - Set twt flexible capability
+ *
+ * @psoc_info: Pointer to struct target_psoc_info.
+ * @val: twt flexi cap value
+ *
+ * Return: None
+ *
+ */
+static inline
+void target_psoc_set_twt_flexi_cap(struct target_psoc_info *psoc_info, bool val)
+{
+	if (!psoc_info)
+		return;
+
+	psoc_info->info.service_ext2_param.twt_flexi_support_cap = val;
+}
+
+/**
+ * target_psoc_get_twt_flexi_cap() - Get twt flexible capability
+ *
+ * @psoc_info: Pointer to struct target_psoc_info.
+ * @val: twt flexi cap value
+ *
+ * Return: None
+ *
+ */
+static inline
+void target_psoc_get_twt_flexi_cap(struct target_psoc_info *psoc_info, bool *val)
+{
+	if (!psoc_info)
+		return;
+
+	*val = psoc_info->info.service_ext2_param.twt_flexi_support_cap;
+}
+
+/**
  * target_psoc_get_target_cap_flags() - get flags containing information
  *                                      about target capabilities
  * @psoc_info:  pointer to structure target_psoc_info

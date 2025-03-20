@@ -618,7 +618,8 @@ struct wlan_psoc_host_service_ext2_param {
 	uint16_t max_users_ul_ofdma;
 	uint16_t max_users_dl_mumimo;
 	uint16_t max_users_ul_mumimo;
-	uint32_t twt_ack_support_cap:1;
+	uint32_t twt_ack_support_cap:1,
+		twt_flexi_support_cap:1;
 	uint32_t sap_coex_fixed_chan_support:1;
 	uint32_t target_cap_flags;
 	uint8_t dp_peer_meta_data_ver;

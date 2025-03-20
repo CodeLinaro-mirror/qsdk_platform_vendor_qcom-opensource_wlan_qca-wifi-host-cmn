@@ -573,6 +573,7 @@ int init_deinit_populate_twt_cap_ext2(struct wlan_objmgr_psoc *psoc,
 	psoc_info = wlan_psoc_get_tgt_if_handle(psoc);
 
 	target_psoc_set_twt_ack_cap(psoc_info, param.twt_ack_support_cap);
+	target_psoc_set_twt_flexi_cap(psoc_info, param.twt_flexi_support_cap);
 
 exit:
 	return qdf_status_to_os_return(status);
