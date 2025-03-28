@@ -129,6 +129,10 @@ enum verbose_debug_module {
 		(_peer_info)->mac_addr_is_aligned = (_addr_align);	\
 		(_peer_info)->peer_type = (_peer_type);			\
 	} while (0); })
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+#define IDM_NEIGH_HASH_DP(addr) \
+	(((const u_int8_t *)(addr))[QDF_MAC_ADDR_SIZE - 1] % DP_IDM_MAX_HASH)
+#endif
 
 /**
  * enum vdev_host_stats_id -
@@ -749,6 +753,103 @@ static inline int cdp_peer_add_ast
 							type,
 							flags);
 }
+
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+static inline void  cdp_parse_non_edge_node_list(ol_txrx_soc_handle soc,uint8_t pdev_id,
+				uint8_t *edge_node,
+				uint8_t *brlan_mac,
+				uint8_t *peer_mac,
+				uint8_t *ap_mac,
+				uint8_t is_ap,uint8_t vdev_id, u_int32_t seq_num)
+{
+	if (!soc || !soc->ops) {
+		dp_cdp_debug("Invalid Instance:");
+		return ;
+	}
+	if (!soc->ops->cmn_drv_ops || !soc->ops->cmn_drv_ops->txrx_mesh_non_edge_node_list_add_update)
+		return ;
+
+	soc->ops->cmn_drv_ops->txrx_mesh_non_edge_node_list_add_update(soc,pdev_id,
+									edge_node,brlan_mac,peer_mac,ap_mac,
+									is_ap,vdev_id,seq_num);
+
+}
+
+static inline void cdp_mesh_add_fast_path_swith_node(ol_txrx_soc_handle soc,uint8_t pdev_id,
+				uint8_t *edge_node,
+				uint8_t *brlan_mac,
+				uint8_t *peer_mac,
+				uint8_t *ap_mac,
+				uint8_t is_ap,uint8_t vdev_id,void *node)
+{
+	if (!soc || !soc->ops) {
+		dp_cdp_debug("Invalid Instance:");
+		return ;
+	}
+	if (!soc->ops->cmn_drv_ops || !soc->ops->cmn_drv_ops->txrx_mesh_add_fast_path_swith_node)
+		return ;
+
+	soc->ops->cmn_drv_ops->txrx_mesh_add_fast_path_swith_node(soc,pdev_id,
+									edge_node,brlan_mac,peer_mac,ap_mac,
+									is_ap,vdev_id,node);
+
+}
+
+static inline void cdp_delete_mesh_non_edge_node_list(ol_txrx_soc_handle soc,uint8_t pdev_id,
+				uint8_t *peer_mac,uint8_t *brlan_mac)
+{
+	if (!soc || !soc->ops) {
+		dp_cdp_debug("Invalid Instance:");
+		return;
+	}
+	if (!soc->ops->cmn_drv_ops || !soc->ops->cmn_drv_ops->txrx_delete_mesh_non_edge_node_list)
+		return;
+	soc->ops->cmn_drv_ops->txrx_delete_mesh_non_edge_node_list(soc,pdev_id,peer_mac,brlan_mac);
+
+}
+
+static inline void cdp_dump_mesh_non_edge_list(ol_txrx_soc_handle soc,uint8_t pdev_id)
+{
+	if (!soc || !soc->ops) {
+		dp_cdp_debug("Invalid Instance:");
+		return;
+	}
+	if (!soc->ops->cmn_drv_ops || !soc->ops->cmn_drv_ops->txrx_dump_mesh_non_edge_list)
+		return;
+	soc->ops->cmn_drv_ops->txrx_dump_mesh_non_edge_list(soc,pdev_id);
+
+}
+
+static inline void cdp_get_mesh_edge_node_info(ol_txrx_soc_handle soc,
+						uint8_t pdev_id,uint8_t *brlan_mac,
+						void *mesh_fast_path_switch_info)
+{
+	if (!soc || !soc->ops) {
+		dp_cdp_debug("Invalid Instance:");
+		return;
+	}
+	if (!soc->ops->cmn_drv_ops || !soc->ops->cmn_drv_ops->get_mesh_edge_node_info)
+		return;
+	soc->ops->cmn_drv_ops->get_mesh_edge_node_info(soc,pdev_id,brlan_mac,
+											mesh_fast_path_switch_info);
+
+}
+
+static inline int cdp_wlan_add_non_edge_node_external_client(ol_txrx_soc_handle soc,
+							uint8_t pdev_id,uint8_t vdev_id,uint8_t *node_mac,
+							uint8_t *client_mac,uint8_t *peer_mac)
+{
+	if (!soc || !soc->ops) {
+		dp_cdp_debug("Invalid Instance:");
+		return 0;
+	}
+	if (!soc->ops->cmn_drv_ops || !soc->ops->cmn_drv_ops->add_non_edge_node_external_client)
+		return 0;
+	return soc->ops->cmn_drv_ops->add_non_edge_node_external_client(soc,pdev_id,
+										vdev_id,node_mac,client_mac,peer_mac);
+
+}
+#endif
 
 static inline QDF_STATUS cdp_peer_reset_ast
 	(ol_txrx_soc_handle soc, uint8_t *wds_macaddr, uint8_t *peer_macaddr,

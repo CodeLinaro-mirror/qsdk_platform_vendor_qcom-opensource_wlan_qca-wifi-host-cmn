@@ -794,6 +794,26 @@ QDF_STATUS dp_peer_add_ast(struct dp_soc *soc, struct dp_peer *peer,
 			   uint8_t *mac_addr, enum cdp_txrx_ast_entry_type type,
 			   uint32_t flags);
 
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+void dp_add_ast_index_mesh_non_edge_node_list (struct dp_pdev *pdev,
+				uint16_t ast_idx,uint8_t *mac_addr,
+				uint8_t *brlan_mac,uint16_t ast_hash);
+
+static __inline struct cdp_iot_drone_mesh_non_edge_node_entry *
+dp_find_idm_neigh(struct dp_pdev *pdev,  const u_int8_t *macaddr)
+{
+    struct cdp_iot_drone_mesh_non_edge_node_entry *entry =NULL;
+    int hash;
+
+    hash = IDM_NEIGH_HASH_DP(macaddr);
+    LIST_FOREACH(entry, &pdev->dp_idm_neigh_hash[hash], idm_hash) {
+        if (IEEE80211_ADDR_EQ(entry->non_edge_node_list_per_edge_node.edge_node, macaddr)) {
+               return entry;
+       }
+    }
+    return NULL;
+}
+#endif
 /**
  * dp_peer_del_ast() - Delete and free AST entry
  * @soc: SoC handle

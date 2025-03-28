@@ -202,6 +202,11 @@
 #define CDP_LEGACY_MCS6  6
 #define CDP_LEGACY_MCS7  7
 
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+#define MAC_ADDR_LEN 6
+#define IOT_DRONE_MESH_NON_EDGE_NODE_MAX_CNT 8
+#endif
+
 QDF_DECLARE_EWMA(tx_lag, 1024, 8)
 struct cdp_stats_cookie;
 
@@ -575,6 +580,49 @@ struct cdp_ast_entry_info {
 	uint8_t pdev_id;
 	uint16_t peer_id;
 };
+
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+#define IEEE80211_IOT_MESH_ACTION_FRM_TYPE_ADD 0x1
+#define IEEE80211_IOT_MESH_ACTION_FRM_TYPE_UPDATE 0x2
+
+/* IOT Drone Mesh Non Edge Node info */
+struct cdp_iot_drone_mesh_non_edge_node_info {
+	u_int8_t brlan_mac[MAC_ADDR_LEN];
+	u_int8_t peer_mac[MAC_ADDR_LEN];
+	u_int8_t ap_mac[MAC_ADDR_LEN];
+	u_int8_t external_mac[MAC_ADDR_LEN];
+	u_int8_t is_ap;
+	u_int8_t added;
+	u_int8_t vdev_id;
+	u_int8_t pdev_id;
+	u_int32_t seq_num;
+	uint16_t ast_idx;
+	uint16_t ext_ast_idx;
+	uint16_t ast_hash;
+	uint16_t ext_ast_hash;
+}__packed;
+
+/*IoT Drone Mesh Non-Edge Node list under per Edge Node */
+struct  cdp_iot_drone_mesh_non_edge_node_list_per_edge_node {
+	u_int8_t edge_node[MAC_ADDR_LEN];
+	u_int8_t hop_count;
+	struct cdp_iot_drone_mesh_non_edge_node_info mesh_non_edge_node_info[IOT_DRONE_MESH_NON_EDGE_NODE_MAX_CNT];
+}__packed;
+
+struct  cdp_iot_drone_mesh_non_edge_node_entry {
+	TAILQ_ENTRY( cdp_iot_drone_mesh_non_edge_node_entry) iot_drone_mesh_non_edge_node_list;
+	LIST_ENTRY(cdp_iot_drone_mesh_non_edge_node_entry)   idm_hash;
+	struct cdp_iot_drone_mesh_non_edge_node_list_per_edge_node non_edge_node_list_per_edge_node;
+};
+struct cdp_iot_drone_mesh_fast_path_switch_info {
+	u_int8_t non_edge_node[MAC_ADDR_LEN];
+	u_int32_t seq_num;
+	u_int8_t more;
+}__packed;
+ #define DP_INVALID_MAC(addr) \
+         ((!addr[0]) && (!addr[1]) && (!addr[2]) && \
+         (!addr[3]) && (!addr[4]) && (!addr[5]))
+#endif
 
 #define MIC_SEQ_CTR_SIZE 6
 

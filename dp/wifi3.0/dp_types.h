@@ -197,6 +197,9 @@ typedef void dp_ptnr_soc_iter_func(struct dp_soc *ptnr_soc, void *arg,
 #define DP_VDEV_ITERATE_ALL 1
 #define DP_VDEV_ITERATE_SKIP_SELF 0
 #endif
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+#define DP_IDM_MAX_HASH                 48
+#endif
 
 /**
  * enum dp_pkt_xmit_type - The type of ingress stats are being referred
@@ -3783,6 +3786,11 @@ struct dp_pdev {
 	uint8_t iot_mesh_en;
 #endif
 	uint64_t mon_chan_flags;
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+	TAILQ_HEAD(, cdp_iot_drone_mesh_non_edge_node_entry)       dp_iot_drone_mesh_non_edge_node_list;  /* IoT non edge node list */
+	ATH_LIST_HEAD(, cdp_iot_drone_mesh_non_edge_node_entry)   dp_idm_neigh_hash[DP_IDM_MAX_HASH]; /* Hash table for the above list cdp_iot_drone_mesh_non_edge_node_entry */
+	qdf_spinlock_t                                    dp_iot_drone_mesh_neigh_node_lock; /* Lock for dp_iot_drone_mesh_neigh_node_list */
+#endif
 };
 
 struct dp_peer;

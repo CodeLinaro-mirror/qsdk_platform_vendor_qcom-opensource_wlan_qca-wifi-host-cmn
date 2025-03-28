@@ -1262,6 +1262,13 @@ dp_tx_hw_enqueue_be(struct dp_soc *soc, struct dp_vdev *vdev,
 	uint8_t num_desc_bytes = HAL_TX_DESC_LEN_BYTES;
 	uint16_t ast_idx = vdev->bss_ast_idx;
 	uint16_t ast_hash = vdev->bss_ast_hash;
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+	qdf_ether_header_t *eh = NULL;
+	struct dp_pdev *pdev = vdev->pdev;
+	struct cdp_iot_drone_mesh_non_edge_node_list_per_edge_node *non_edge_node_list_per_edge_node;
+	struct  cdp_iot_drone_mesh_non_edge_node_entry *current_mesh_non_edge_node_entry=NULL;
+	uint8_t i= 0;
+#endif
 
 	be_vdev = dp_get_be_vdev_from_dp_vdev(vdev);
 
@@ -1269,6 +1276,30 @@ dp_tx_hw_enqueue_be(struct dp_soc *soc, struct dp_vdev *vdev,
 		dp_err_rl("Invalid tx desc id:%d", tx_desc->id);
 		return QDF_STATUS_E_RESOURCES;
 	}
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+//If a node(VIA NODE) receives an action frames from a non-edge node (SOURCE) for two different edge nodes (DESTINATION) with a hop count of 2 and involving different peers , the node must has to contain duplicate AST entries for the same non-edge node  but associated with different peer MAC addresses.To resolve this refering the non edge node list for correct AST INDEX.
+		if (pdev->iot_mesh_en && vdev->opmode == wlan_op_mode_ap) {
+			eh = (qdf_ether_header_t *)qdf_nbuf_data(tx_desc->nbuf);
+				current_mesh_non_edge_node_entry = dp_find_idm_neigh(pdev,eh->ether_shost);
+				if(current_mesh_non_edge_node_entry){
+					non_edge_node_list_per_edge_node=&current_mesh_non_edge_node_entry->non_edge_node_list_per_edge_node;
+					for (i = 0; i < IOT_DRONE_MESH_NON_EDGE_NODE_MAX_CNT; i++)
+					{
+						if(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].added)
+						{
+							if(IEEE80211_ADDR_EQ(eh->ether_dhost,non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].brlan_mac)) {
+								ast_idx=non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].ast_idx;
+								break;
+							}
+							else if(IEEE80211_ADDR_EQ(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].external_mac,eh->ether_dhost)) {
+								ast_idx=non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].ext_ast_idx;
+								break;
+							}
+						}
+					}
+				}
+			}
+#endif
 
 	if (qdf_unlikely(tx_exc_metadata)) {
 		qdf_assert_always((tx_exc_metadata->tx_encap_type ==

@@ -767,6 +767,887 @@ static int dp_peer_add_ast_wifi3(struct cdp_soc_t *soc_hdl,
 	return ret;
 }
 
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+/* dp_find_non_edge_node_index - API returns the index */
+static int dp_find_non_edge_node_index( struct cdp_iot_drone_mesh_non_edge_node_list_per_edge_node
+										*non_edge_node_list_per_edge_node,uint8_t *brlan_mac)
+{
+	uint8_t i=0;
+    int idx_unused=-1;
+
+	for (i = 0; i < IOT_DRONE_MESH_EDGE_NODE_MAX_CNT; i++)
+	{
+		if ((non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].added == 1) &&
+				IEEE80211_ADDR_EQ(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].brlan_mac,brlan_mac))
+		{
+			//non-edge-node entry found
+			idx_unused = i;
+			break;
+		}
+		/*if index is unused storing unused index continue to check node-edge-node is present or not*/
+		if ((idx_unused == -1) && (non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].added == 0)){
+			qdf_mem_zero((&non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i]),sizeof(struct cdp_iot_drone_mesh_non_edge_node_info));
+		    idx_unused = i;
+		}
+	}
+	return idx_unused;
+}
+
+static void dp_fill_non_edge_node_info(struct cdp_iot_drone_mesh_non_edge_node_info *mesh_non_edge_node_info,uint8_t is_ap,
+								u_int32_t seq_num,uint8_t vdev_id,uint8_t pdev_id,
+								uint8_t *brlan_mac,uint8_t *ap_mac,uint8_t *peer_mac)
+{
+	mesh_non_edge_node_info->added=1;
+	mesh_non_edge_node_info->is_ap=is_ap;
+	mesh_non_edge_node_info->seq_num=seq_num;
+	mesh_non_edge_node_info->vdev_id=vdev_id;
+	mesh_non_edge_node_info->pdev_id=pdev_id;
+	mesh_non_edge_node_info->ast_idx=0;
+	memcpy(mesh_non_edge_node_info->brlan_mac,brlan_mac, MAC_ADDR_LEN);
+	memcpy(mesh_non_edge_node_info->ap_mac,ap_mac,MAC_ADDR_LEN);
+	memcpy(mesh_non_edge_node_info->peer_mac,peer_mac,MAC_ADDR_LEN);
+
+}
+
+static inline uint32_t dp_peer_ast_hash_index(struct dp_soc *soc,
+                          union dp_align_mac_addr *mac_addr)
+{
+	uint32_t index;
+
+	index =
+		mac_addr->align2.bytes_ab ^
+		mac_addr->align2.bytes_cd ^
+		mac_addr->align2.bytes_ef;
+		index ^= index >> soc->ast_hash.idx_bits;
+	index &= soc->ast_hash.mask;
+	return index;
+}
+
+/*dp_peer_ast_hash_find_by_ast_index - API to find the ast entry by ast index*/
+static struct dp_ast_entry *dp_peer_ast_hash_find_by_ast_index (struct dp_soc *soc,
+                             uint8_t *ast_mac_addr,
+                             uint8_t pdev_id,uint16_t non_edge_node_ast_idx)
+{
+	uint32_t index;
+	struct dp_ast_entry *ase;
+	union dp_align_mac_addr local_mac_addr_aligned, *mac_addr;
+
+	qdf_mem_copy(&local_mac_addr_aligned.raw[0],
+	ast_mac_addr, QDF_MAC_ADDR_SIZE);
+	mac_addr = &local_mac_addr_aligned;
+	index = dp_peer_ast_hash_index(soc, mac_addr);
+
+	TAILQ_FOREACH(ase, &soc->ast_hash.bins[index], hash_list_elem) {
+		if ((pdev_id == ase->pdev_id) &&!dp_peer_find_mac_addr_cmp(mac_addr, &ase->mac_addr)) {
+			if(ase->ast_idx == non_edge_node_ast_idx)
+				return ase;
+		}
+	}
+
+	return NULL;
+}
+
+/*dp_peer_ast_delete_or_update_by_ast_entry - API to update ast entry with new peer */
+static QDF_STATUS dp_peer_ast_delete_or_update_by_ast_entry (struct cdp_soc_t *soc_handle,
+				uint8_t *mac_addr,
+				uint8_t pdev_id,
+				txrx_ast_free_cb callback,
+				void *cookie,struct dp_ast_entry *ast_entry)
+{
+	struct dp_soc *soc = (struct dp_soc *)soc_handle;
+	txrx_ast_free_cb cb = NULL;
+	void *arg = NULL;
+
+	if (soc->ast_offload_support)
+			return -QDF_STATUS_E_INVAL;
+
+	qdf_spin_lock_bh(&soc->ast_lock);
+
+	if (!ast_entry) {
+			qdf_spin_unlock_bh(&soc->ast_lock);
+			return -QDF_STATUS_E_INVAL;
+	}
+
+	if (ast_entry->callback) {
+			cb = ast_entry->callback;
+			arg = ast_entry->cookie;
+	}
+	ast_entry->callback = callback;
+	ast_entry->cookie = cookie;
+
+	/*
+	 * if delete_in_progress is set AST delete is sent to target
+	 * and host is waiting for response should not sent delete
+	 * again
+	 */
+	if (!ast_entry->delete_in_progress)
+			dp_peer_del_ast(soc, ast_entry);
+	qdf_spin_unlock_bh(&soc->ast_lock);
+
+	if (cb) {
+			cb(soc->ctrl_psoc,
+				dp_soc_to_cdp_soc(soc),
+				arg,
+				CDP_TXRX_AST_DELETE_IN_PROGRESS);
+	}
+	return QDF_STATUS_SUCCESS;
+}
+
+//dp_add_non_edge_node_external_client - API to Add external client info to non-edge-node list and ast table.
+static int dp_add_non_edge_node_external_client(struct cdp_soc_t *soc_hdl,
+				uint8_t pdev_id,uint8_t vdev_id,uint8_t *brlan_mac,
+				uint8_t *external_mac, uint8_t *peer_mac)
+{
+	int i=0,status;
+	uint8_t flag=0;
+	struct dp_ast_entry *ast_entry = NULL;
+	struct ol_ath_ast_free_cb_params *param = NULL;
+	struct dp_soc *soc = cdp_soc_t_to_dp_soc(soc_hdl);
+	struct cdp_iot_drone_mesh_non_edge_node_info *mesh_non_edge_node_info=NULL;
+	struct cdp_iot_drone_mesh_non_edge_node_entry *current_mesh_non_edge_node_entry=NULL;
+	struct cdp_iot_drone_mesh_non_edge_node_list_per_edge_node *non_edge_node_list_per_edge_node=NULL;
+	struct dp_pdev *pdev =
+			dp_get_pdev_from_soc_pdev_id_wifi3(soc, pdev_id);
+
+	qdf_spin_lock_bh(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+	{
+		TAILQ_FOREACH(current_mesh_non_edge_node_entry ,&(pdev->dp_iot_drone_mesh_non_edge_node_list),iot_drone_mesh_non_edge_node_list)
+		{
+			non_edge_node_list_per_edge_node=&current_mesh_non_edge_node_entry->non_edge_node_list_per_edge_node;
+			if(non_edge_node_list_per_edge_node)
+			{
+				for (i = 0; i < IOT_DRONE_MESH_NON_EDGE_NODE_MAX_CNT; i++)
+				{
+					if(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].added &&
+						IEEE80211_ADDR_EQ(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].brlan_mac,brlan_mac))
+					{
+						mesh_non_edge_node_info = &non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i];
+						memcpy(mesh_non_edge_node_info->external_mac,external_mac,MAC_ADDR_LEN);
+						memcpy(peer_mac,mesh_non_edge_node_info->peer_mac,MAC_ADDR_LEN);
+						flag=1;
+						if( mesh_non_edge_node_info->is_ap && (!mesh_non_edge_node_info->ext_ast_idx) ){
+							status = dp_peer_add_ast_wifi3(soc_hdl,
+											vdev_id, mesh_non_edge_node_info->peer_mac,
+											mesh_non_edge_node_info->external_mac, CDP_TXRX_AST_TYPE_WDS,
+											IEEE80211_NODE_F_WDS_HM);
+							if (status != 0) {
+								QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+									QDF_TRACE_LEVEL_ERROR, "External client %s AST adding failed status = %d\n"
+										,ether_sprintf( mesh_non_edge_node_info->external_mac), status);
+							}
+							if (status == 0) {
+								QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+										QDF_TRACE_LEVEL_INFO, "Add external client %s to AST table\n",ether_sprintf( mesh_non_edge_node_info->external_mac));
+							}
+						}
+						else if(mesh_non_edge_node_info->is_ap && mesh_non_edge_node_info->ext_ast_idx)
+						{
+							ast_entry = dp_peer_ast_hash_find_by_ast_index(soc,mesh_non_edge_node_info->external_mac,pdev_id,mesh_non_edge_node_info->ext_ast_idx);
+							mesh_non_edge_node_info->ext_ast_idx =0;
+							param = (struct ol_ath_ast_free_cb_params*) qdf_mem_malloc(sizeof(struct ol_ath_ast_free_cb_params));
+							if (param) {
+								qdf_mem_copy(&param->mac_addr,mesh_non_edge_node_info->external_mac,QDF_MAC_ADDR_SIZE);
+								qdf_mem_copy(&param->peer_mac_addr,mesh_non_edge_node_info->peer_mac, QDF_MAC_ADDR_SIZE);
+								param->pdev_id = pdev_id;
+								param->flags = IEEE80211_NODE_F_WDS_HM;
+								status = dp_peer_ast_delete_or_update_by_ast_entry(soc_hdl,
+											mesh_non_edge_node_info->external_mac, pdev_id,
+											soc_hdl->ol_ops->peer_ast_free_cb, param,ast_entry );
+								if (status != 0) {
+									QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+										QDF_TRACE_LEVEL_ERROR, "External client %s AST adding failed status = %d\n"
+											,ether_sprintf( mesh_non_edge_node_info->external_mac), status);
+								}
+								if (status == 0) {
+									QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+											QDF_TRACE_LEVEL_INFO, "UPDATE external client %s to AST table\n"
+												,ether_sprintf( mesh_non_edge_node_info->external_mac));
+								}
+							}
+						}
+						break;
+					}
+				}
+			}
+
+		}
+	}
+	qdf_spin_unlock_bh(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+	if(flag)
+		return 1;
+	else
+		return 0;
+}
+
+/* dp_get_mesh_non_edge_node_list_from_edge_node - API to add the paritular non-edge-node-info related to destination
+        @brlan_mac - dest addr*/
+static void dp_get_mesh_non_edge_node_list_from_edge_node (struct cdp_soc_t *soc_hdl,
+				uint8_t pdev_id,uint8_t *brlan_mac,
+				void *fast_path_switch_info)
+{
+	int  i=0,j=0,hash=0;
+	struct dp_soc *soc = cdp_soc_t_to_dp_soc(soc_hdl);
+	struct cdp_iot_drone_mesh_non_edge_node_info *mesh_non_edge_node_info = NULL;
+	struct cdp_iot_drone_mesh_fast_path_switch_info *mesh_fast_path_switch_info =NULL;
+	struct cdp_iot_drone_mesh_non_edge_node_entry *current_mesh_non_edge_node_entry=NULL;
+	struct cdp_iot_drone_mesh_non_edge_node_list_per_edge_node *non_edge_node_list_per_edge_node=NULL;
+	struct dp_pdev *pdev =
+		dp_get_pdev_from_soc_pdev_id_wifi3(soc, pdev_id);
+
+	/*while updating path to edge node adding non-edge-info of paricular edge node to fast path switch info  */
+	qdf_spin_lock_bh(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+	{
+		QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+			QDF_TRACE_LEVEL_ERROR, "\nADD FAST-PATH-SWITCH-INFO TO REV PATH ACTION FRAME");
+		hash = IDM_NEIGH_HASH_DP(brlan_mac);
+		current_mesh_non_edge_node_entry = dp_find_idm_neigh(pdev,brlan_mac);
+		if(current_mesh_non_edge_node_entry){
+			mesh_fast_path_switch_info = (struct cdp_iot_drone_mesh_fast_path_switch_info *)fast_path_switch_info;
+			qdf_mem_zero(mesh_fast_path_switch_info, sizeof(struct cdp_iot_drone_mesh_fast_path_switch_info) * IOT_DRONE_MESH_NON_EDGE_NODE_MAX_CNT );
+			non_edge_node_list_per_edge_node=&current_mesh_non_edge_node_entry->non_edge_node_list_per_edge_node;
+			j=0;
+			for(i=0;i < IOT_DRONE_MESH_NON_EDGE_NODE_MAX_CNT ;i++)
+			{
+				mesh_non_edge_node_info=&non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i];
+				if(mesh_non_edge_node_info->added == 1)
+				{
+					memcpy(&mesh_fast_path_switch_info[j].non_edge_node,mesh_non_edge_node_info->brlan_mac,MAC_ADDR_LEN);
+					mesh_fast_path_switch_info[j].seq_num = mesh_non_edge_node_info->seq_num;
+					QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+						QDF_TRACE_LEVEL_ERROR, " Add Non_edge_node " QDF_MAC_ADDR_FMT " for Edge_node " QDF_MAC_ADDR_FMT " \n"
+										,mesh_fast_path_switch_info[j].non_edge_node,brlan_mac);
+					/*making current index (j) more bit  as 0 and
+						previous as (j-1) 1 to controll loop while extracting the info*/
+					mesh_fast_path_switch_info[j].more=0;
+					if(j)
+						mesh_fast_path_switch_info[j-1].more=1;
+					j++;
+				}
+			}
+		}
+	}
+	qdf_spin_unlock_bh(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+	return;
+}
+
+/* dp_mesh_add_fast_path_swith_node - API to Update the non-edge-list if receives an updated aciton with its clients info.
+		@brlan_mac - source addr
+		@edge_node - dest addr
+		@is_ap     - conection through a ap or not
+		@seq_num   - source sequence number
+		@node      - source non-edge-node-info related to destination
+		@type      - UPADTE/ADD */
+static void dp_mesh_add_fast_path_swith_node(struct cdp_soc_t *soc_hdl,
+				uint8_t pdev_id,uint8_t *edge_node,
+				uint8_t *brlan_mac,uint8_t *peer_mac,
+				uint8_t *ap_mac,uint8_t is_ap,
+				uint8_t vdev_id,void *node)
+{
+	uint8_t i=0;
+	int idx_unused;
+	int  hash,status=-1;
+	struct dp_ast_entry *ast_entry = NULL;
+	struct ol_ath_ast_free_cb_params *param = NULL;
+	struct dp_soc *soc = cdp_soc_t_to_dp_soc(soc_hdl);
+	struct cdp_iot_drone_mesh_non_edge_node_info *mesh_non_edge_node_info=NULL;
+	struct cdp_iot_drone_mesh_fast_path_switch_info *mesh_fast_path_switch_info = NULL;
+	struct cdp_iot_drone_mesh_non_edge_node_entry *current_mesh_non_edge_node_entry=NULL;
+	struct cdp_iot_drone_mesh_non_edge_node_list_per_edge_node *non_edge_node_list_per_edge_node=NULL;
+	struct dp_pdev *pdev =
+		dp_get_pdev_from_soc_pdev_id_wifi3(soc, pdev_id);
+
+	mesh_fast_path_switch_info = (struct cdp_iot_drone_mesh_fast_path_switch_info *)node;
+	hash = IDM_NEIGH_HASH_DP(edge_node);
+	current_mesh_non_edge_node_entry = dp_find_idm_neigh(pdev,edge_node);
+	QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+		QDF_TRACE_LEVEL_ERROR, "Add FAST-PATH-SWITCH INFO TO NON-EDGE-NODE-LIST");
+	if(current_mesh_non_edge_node_entry && mesh_fast_path_switch_info[0].seq_num) {
+
+		non_edge_node_list_per_edge_node=&current_mesh_non_edge_node_entry->non_edge_node_list_per_edge_node;
+		for(i =0 ; i < IOT_DRONE_MESH_NON_EDGE_NODE_MAX_CNT; i++ ) {
+			idx_unused=-1;
+			idx_unused =dp_find_non_edge_node_index( non_edge_node_list_per_edge_node,mesh_fast_path_switch_info[i].non_edge_node);
+			if(idx_unused != -1)
+			{
+				mesh_non_edge_node_info = &non_edge_node_list_per_edge_node->mesh_non_edge_node_info[idx_unused];
+				if (mesh_non_edge_node_info && mesh_fast_path_switch_info[i].seq_num >= mesh_non_edge_node_info->seq_num)
+				{
+					QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+						QDF_TRACE_LEVEL_ERROR, "Add Non_edge_node " QDF_MAC_ADDR_FMT " for Edge_node " QDF_MAC_ADDR_FMT " "
+										,mesh_fast_path_switch_info[i].non_edge_node,edge_node);
+					/* Add/Update the AST table entry for AP VAP */
+					if(is_ap)
+					{
+						if((!mesh_non_edge_node_info->seq_num) || (!mesh_non_edge_node_info->is_ap))  {
+							dp_fill_non_edge_node_info(mesh_non_edge_node_info,is_ap,mesh_fast_path_switch_info[i].seq_num,vdev_id,pdev_id,brlan_mac,ap_mac,peer_mac);
+
+							status = dp_peer_add_ast_wifi3(soc_hdl,
+										vdev_id, mesh_non_edge_node_info->peer_mac,
+										mesh_non_edge_node_info->brlan_mac, CDP_TXRX_AST_TYPE_WDS,
+										IEEE80211_NODE_F_WDS_HM);
+							if (status != 0) {
+								QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+									QDF_TRACE_LEVEL_ERROR, "Non_edge_node %s AST adding failed status = %d\n"
+											,ether_sprintf(mesh_non_edge_node_info->brlan_mac),status);
+							}
+							if (status == 0) {
+								QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+									QDF_TRACE_LEVEL_INFO, "Add non_edge_node %s to AST table\n"
+											,ether_sprintf(mesh_non_edge_node_info->brlan_mac));
+							}
+							if (!DP_INVALID_MAC(mesh_non_edge_node_info->external_mac)) {
+								status = dp_peer_add_ast_wifi3(soc_hdl,
+											vdev_id,peer_mac,
+											mesh_non_edge_node_info->external_mac, CDP_TXRX_AST_TYPE_WDS,
+												IEEE80211_NODE_F_WDS_HM);
+
+								if (status != 0) {
+											QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+												QDF_TRACE_LEVEL_ERROR, "NON-EDGE-NODE EXTERNAL CLIENT %s AST adding failed status = %d\n"
+																	,ether_sprintf(mesh_non_edge_node_info->external_mac),status);
+								}
+								if (status == 0) {
+									QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+										QDF_TRACE_LEVEL_INFO, "NON-EDGE-NODE EXTERNAL CLIENT  %s to AST table\n"
+													,ether_sprintf(mesh_non_edge_node_info->external_mac));
+								}
+							}
+						}
+						else if(mesh_non_edge_node_info->is_ap){
+							/*UPDATING NON EDGE NODE INFO CONNECTED PREVIOUSLY WITH AP AND NOW ALSO WITH AP*/
+							ast_entry = dp_peer_ast_hash_find_by_ast_index(soc,mesh_non_edge_node_info->brlan_mac
+																		,pdev_id,mesh_non_edge_node_info->ast_idx);
+
+							dp_fill_non_edge_node_info(mesh_non_edge_node_info,is_ap,mesh_fast_path_switch_info[i].seq_num,vdev_id,pdev_id,brlan_mac,ap_mac,peer_mac);
+							param = (struct ol_ath_ast_free_cb_params*) qdf_mem_malloc(sizeof(struct ol_ath_ast_free_cb_params));
+							if (param) {
+								qdf_mem_copy(&param->mac_addr,mesh_non_edge_node_info->brlan_mac, QDF_MAC_ADDR_SIZE);
+								qdf_mem_copy(&param->peer_mac_addr, peer_mac, QDF_MAC_ADDR_SIZE);
+								param->pdev_id = pdev_id;
+								param->flags = IEEE80211_NODE_F_WDS_HM;
+								/* Trigger delete for existing ast entry and register a callback to
+								* add the AST entry from AST unmap
+								*
+								* This also overwrites the existing callback if any already registered
+								* for this ast entry to make sure AST added with latest params
+								*/
+								status =dp_peer_ast_delete_or_update_by_ast_entry(soc_hdl,
+													mesh_non_edge_node_info->brlan_mac, pdev_id,
+													soc_hdl->ol_ops->peer_ast_free_cb, param,ast_entry );
+								if (status != 0) {
+									QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+											QDF_TRACE_LEVEL_ERROR, "UPDATENon_edge_node %s AST adding failed status = %d\n"
+												,ether_sprintf(mesh_non_edge_node_info->brlan_mac),status);
+								}
+								if (status == 0) {
+									QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+											QDF_TRACE_LEVEL_INFO, "UPDATE non_edge_node %s to AST table\n"
+												,ether_sprintf(mesh_non_edge_node_info->brlan_mac));
+								}
+							}
+							if (!DP_INVALID_MAC(mesh_non_edge_node_info->external_mac))
+							{
+								 /*UPDATING the external client path*/
+								ast_entry = dp_peer_ast_hash_find_by_ast_index(soc,mesh_non_edge_node_info->external_mac
+																		,pdev_id,mesh_non_edge_node_info->ext_ast_idx);
+								mesh_non_edge_node_info->ext_ast_idx=0;
+								param = (struct ol_ath_ast_free_cb_params*) qdf_mem_malloc(sizeof(struct ol_ath_ast_free_cb_params));
+									if (param && ast_entry) {
+									qdf_mem_copy(&param->mac_addr,mesh_non_edge_node_info->external_mac,QDF_MAC_ADDR_SIZE);
+									qdf_mem_copy(&param->peer_mac_addr,mesh_non_edge_node_info->peer_mac, QDF_MAC_ADDR_SIZE);
+									param->pdev_id = pdev_id;
+									param->flags = IEEE80211_NODE_F_WDS_HM;
+									status = dp_peer_ast_delete_or_update_by_ast_entry(soc_hdl,
+									mesh_non_edge_node_info->external_mac, pdev_id,
+									soc_hdl->ol_ops->peer_ast_free_cb, param,ast_entry );
+									if (status != 0) {
+										QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+											QDF_TRACE_LEVEL_ERROR, "UPDATE External client %s AST adding failed status = %d\n"
+												,ether_sprintf( mesh_non_edge_node_info->external_mac), status);
+									}
+									if (status == 0) {
+										QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+											QDF_TRACE_LEVEL_INFO, "UPDATE NON-EDGE-NODE EXTERNAL CLINET %s to AST table\n"
+												,ether_sprintf(mesh_non_edge_node_info->external_mac));
+									}
+								}
+							}
+						}
+					}
+					else {
+						/*NODE-EDGE-NODE CONNECTED THROUGH STA
+						Delete the AST entry for the non-edge node(if present) and add the bridge table entry for STA VAP */
+						if(mesh_non_edge_node_info->is_ap){
+							ast_entry = dp_peer_ast_hash_find_by_ast_index(soc,mesh_non_edge_node_info->brlan_mac
+																		,pdev_id,mesh_non_edge_node_info->ast_idx);
+							if (ast_entry && !ast_entry->delete_in_progress){
+								dp_peer_del_ast(soc, ast_entry);
+							}
+							if(mesh_non_edge_node_info->ext_ast_idx) {
+								ast_entry = dp_peer_ast_hash_find_by_ast_index(soc,mesh_non_edge_node_info->external_mac
+																		,pdev_id,mesh_non_edge_node_info->ext_ast_idx);
+								if (ast_entry && !ast_entry->delete_in_progress){
+									dp_peer_del_ast(soc, ast_entry);
+								}
+							}
+						}
+						dp_fill_non_edge_node_info(mesh_non_edge_node_info,is_ap,mesh_fast_path_switch_info[i].seq_num,vdev_id,pdev_id,brlan_mac,ap_mac,peer_mac);
+					}
+				}
+                else{
+					qdf_mem_zero(mesh_fast_path_switch_info[i].non_edge_node ,MAC_ADDR_LEN);
+				}
+			}
+			if(!mesh_fast_path_switch_info[i].more)
+				break;
+		}
+	}
+}
+
+/*dp_add_non_edge_node_per_edge_node - API to fill the non edge node info under edge node */
+static void dp_add_non_edge_node_per_edge_node(struct cdp_iot_drone_mesh_non_edge_node_info *mesh_non_edge_node_info,
+				uint8_t pdev_id,uint8_t *edge_node,uint8_t *brlan_mac,
+				uint8_t *peer_mac,uint8_t *ap_mac,uint8_t is_ap,
+				uint8_t vdev_id,u_int32_t seq_num,struct cdp_soc_t *soc_hdl)
+{
+	int status = 0;
+	struct dp_ast_entry *ast_entry = NULL;
+	struct dp_soc *soc = (struct dp_soc *)soc_hdl;
+	struct ol_ath_ast_free_cb_params *param = NULL;
+
+	if (mesh_non_edge_node_info){
+		if(seq_num >= mesh_non_edge_node_info->seq_num)
+		{
+			if(is_ap)
+			{
+					/*ADDING FOR THE FIRST TIME/IF THE NODE CONNECTED PREVIOUSLY WITH STA*/
+				if((!mesh_non_edge_node_info->seq_num) || (!mesh_non_edge_node_info->is_ap))  {
+					QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+						QDF_TRACE_LEVEL_ERROR, "Add Non_edge_node " QDF_MAC_ADDR_FMT " for Edge_node " QDF_MAC_ADDR_FMT " "
+										,brlan_mac,edge_node);
+					dp_fill_non_edge_node_info(mesh_non_edge_node_info,is_ap,seq_num,vdev_id,pdev_id,brlan_mac,ap_mac,peer_mac);
+
+					status = dp_peer_add_ast_wifi3(soc_hdl,
+								vdev_id,peer_mac,
+								brlan_mac, CDP_TXRX_AST_TYPE_WDS,
+								IEEE80211_NODE_F_WDS_HM);
+					if (status != 0) {
+						QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+							QDF_TRACE_LEVEL_ERROR, "Non_edge_node %s AST adding failed status = %d\n"
+												,ether_sprintf(brlan_mac),status);
+					}
+					if (status == 0) {
+						QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+							QDF_TRACE_LEVEL_INFO, "Add non_edge_node %s to AST table\n",ether_sprintf(brlan_mac));
+					}
+
+					if (!DP_INVALID_MAC(mesh_non_edge_node_info->external_mac)) {
+						mesh_non_edge_node_info->ext_ast_idx=0;
+						status = dp_peer_add_ast_wifi3(soc_hdl,
+									vdev_id,peer_mac,
+									mesh_non_edge_node_info->external_mac, CDP_TXRX_AST_TYPE_WDS,
+									IEEE80211_NODE_F_WDS_HM);
+						if (status != 0) {
+							QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+									QDF_TRACE_LEVEL_ERROR, "NON-EDGE-NODE EXTERNAL CLINET %s AST adding failed status = %d\n"
+																,ether_sprintf(mesh_non_edge_node_info->external_mac),status);
+						}
+						if (status == 0) {
+							QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+									QDF_TRACE_LEVEL_INFO, "Add NON-EDGE-NODE EXTERNAL CLINET %s to AST table\n"
+														,ether_sprintf(mesh_non_edge_node_info->external_mac));
+						}
+					}
+				}
+				else if(mesh_non_edge_node_info->is_ap){
+					/*UPDATING NON EDGE NODE INFO CONNECTED PREVIOUSLY WITH AP AND NOW ALSO WITH AP*/
+					ast_entry = dp_peer_ast_hash_find_by_ast_index(soc,mesh_non_edge_node_info->brlan_mac
+																	,pdev_id,mesh_non_edge_node_info->ast_idx);
+					dp_fill_non_edge_node_info(mesh_non_edge_node_info,is_ap,seq_num,vdev_id,pdev_id,brlan_mac,ap_mac,peer_mac);
+					param = (struct ol_ath_ast_free_cb_params*) qdf_mem_malloc(sizeof(struct ol_ath_ast_free_cb_params));
+					 if (param && ast_entry) {
+						qdf_mem_copy(&param->mac_addr,brlan_mac, QDF_MAC_ADDR_SIZE);
+						qdf_mem_copy(&param->peer_mac_addr, peer_mac, QDF_MAC_ADDR_SIZE);
+						param->pdev_id = pdev_id;
+						param->flags = IEEE80211_NODE_F_WDS_HM;
+						/* Trigger delete for existing ast entry and register a callback to
+						* add the AST entry from AST unmap
+						*
+						* This also overwrites the existing callback if any already registered
+						* for this ast entry to make sure AST added with latest params
+						*/
+						status =dp_peer_ast_delete_or_update_by_ast_entry(soc_hdl,
+									brlan_mac, pdev_id,
+									soc_hdl->ol_ops->peer_ast_free_cb, param,ast_entry);
+						if (status != 0) {
+							QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+									QDF_TRACE_LEVEL_ERROR, "UPDATE Non_edge_node %s AST adding failed status = %d\n"
+											,ether_sprintf(mesh_non_edge_node_info->brlan_mac),status);
+						}
+						if (status == 0) {
+							QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+									QDF_TRACE_LEVEL_INFO, "UPDATE Add non_edge_node %s to AST table\n"
+													,ether_sprintf(mesh_non_edge_node_info->brlan_mac));
+						}
+					}
+					if (!DP_INVALID_MAC(mesh_non_edge_node_info->external_mac))
+					{
+						ast_entry = dp_peer_ast_hash_find_by_ast_index(soc,mesh_non_edge_node_info->external_mac
+																,pdev_id,mesh_non_edge_node_info->ext_ast_idx);
+						param = (struct ol_ath_ast_free_cb_params*) qdf_mem_malloc(sizeof(struct ol_ath_ast_free_cb_params));
+						mesh_non_edge_node_info->ext_ast_idx=0;
+						if (param && ast_entry) {
+							qdf_mem_copy(&param->mac_addr,mesh_non_edge_node_info->external_mac,QDF_MAC_ADDR_SIZE);
+							qdf_mem_copy(&param->peer_mac_addr,mesh_non_edge_node_info->peer_mac, QDF_MAC_ADDR_SIZE);
+							param->pdev_id = pdev_id;
+							param->flags = IEEE80211_NODE_F_WDS_HM;
+							status = dp_peer_ast_delete_or_update_by_ast_entry(soc_hdl,
+										mesh_non_edge_node_info->external_mac, pdev_id,
+										soc_hdl->ol_ops->peer_ast_free_cb, param,ast_entry );
+							if (status != 0) {
+								QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+										QDF_TRACE_LEVEL_ERROR, "UPDATE External client %s AST adding failed status = %d\n"
+															,ether_sprintf( mesh_non_edge_node_info->external_mac), status);
+							}
+							if (status == 0) {
+								QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+										QDF_TRACE_LEVEL_INFO, "UPDATE Add NON-EDGE-NODE EXTERNAL CLINET %s to AST table\n"
+																,ether_sprintf(mesh_non_edge_node_info->external_mac));
+							}
+						}
+					}
+				}
+			}
+			else {
+				/*NODE-EDGE-NODE CONNECTED THROUGH STA
+				Delete the AST entry for the non-edge node(if present) and add the bridge table entry for STA VAP */
+				if(mesh_non_edge_node_info->is_ap){
+					ast_entry = dp_peer_ast_hash_find_by_ast_index(soc,mesh_non_edge_node_info->brlan_mac
+																	,pdev_id,mesh_non_edge_node_info->ast_idx);
+					if (ast_entry && !ast_entry->delete_in_progress){
+						dp_peer_del_ast(soc, ast_entry);
+					}
+					if (!DP_INVALID_MAC(mesh_non_edge_node_info->external_mac)) {
+						ast_entry = dp_peer_ast_hash_find_by_ast_index(soc,mesh_non_edge_node_info->external_mac
+																		,pdev_id,mesh_non_edge_node_info->ext_ast_idx);
+						if (ast_entry && !ast_entry->delete_in_progress){
+							dp_peer_del_ast(soc, ast_entry);
+						}
+					}
+				}
+				dp_fill_non_edge_node_info(mesh_non_edge_node_info,is_ap,seq_num,vdev_id,pdev_id,brlan_mac,ap_mac,peer_mac);
+			}
+		}
+	}
+}
+
+/*dp_mesh_non_edge_node_list_add_update_wifi3 - API T0 populate the list with specified info recived from the action frame.
+		@brlan_mac - source addr
+		@edge_node - dest addr
+		@is_ap     - conection through a ap or not
+		@seq_num   - source sequence number
+		@node      - source non-edge-node-info related to destination
+		@type	   - UPADTE/ADD */
+static void dp_mesh_non_edge_node_list_add_update_wifi3(struct cdp_soc_t *soc_hdl,
+		uint8_t pdev_id,uint8_t *edge_node,
+		uint8_t *brlan_mac,
+		uint8_t *peer_mac,
+		uint8_t *ap_mac,
+		uint8_t is_ap,uint8_t vdev_id,u_int32_t seq_num)
+{
+	struct dp_soc *soc = cdp_soc_t_to_dp_soc(soc_hdl);
+	struct dp_pdev *pdev =
+		dp_get_pdev_from_soc_pdev_id_wifi3(soc, pdev_id);
+	struct cdp_iot_drone_mesh_non_edge_node_entry *current_mesh_non_edge_node_entry=NULL;
+	struct cdp_iot_drone_mesh_non_edge_node_info *mesh_non_edge_node_info = NULL;
+	struct cdp_iot_drone_mesh_non_edge_node_list_per_edge_node *non_edge_node_list_per_edge_node = NULL;
+	int idx_unused;
+	int     hash;
+
+	if (!pdev) {
+		dp_err("Invalid instance");
+		return;
+	}
+	qdf_spin_lock_bh(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+	{
+		hash = IDM_NEIGH_HASH_DP(edge_node);
+		current_mesh_non_edge_node_entry = dp_find_idm_neigh(pdev,edge_node);
+		if(current_mesh_non_edge_node_entry){
+		//edge node entry found
+			idx_unused = -1;
+			non_edge_node_list_per_edge_node=&current_mesh_non_edge_node_entry->non_edge_node_list_per_edge_node;
+
+			idx_unused =dp_find_non_edge_node_index( non_edge_node_list_per_edge_node,brlan_mac);
+
+			if(idx_unused!=-1) {
+				mesh_non_edge_node_info = &non_edge_node_list_per_edge_node->mesh_non_edge_node_info[idx_unused];
+				if(mesh_non_edge_node_info)
+					dp_add_non_edge_node_per_edge_node(mesh_non_edge_node_info,pdev_id,edge_node,brlan_mac,peer_mac,ap_mac,is_ap,vdev_id,seq_num,soc_hdl);
+			}
+		}
+		else
+		{
+		//first entry for a particular edge node
+			current_mesh_non_edge_node_entry  = (struct cdp_iot_drone_mesh_non_edge_node_entry*)
+							qdf_mem_malloc(sizeof(struct cdp_iot_drone_mesh_non_edge_node_entry));
+			if (!current_mesh_non_edge_node_entry)
+			{
+				QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+						QDF_TRACE_LEVEL_ERROR, "Memory allocation failed! \n");
+				return;
+			}
+
+			qdf_mem_zero(current_mesh_non_edge_node_entry, sizeof(struct cdp_iot_drone_mesh_non_edge_node_entry));
+			TAILQ_INSERT_TAIL(&(pdev->dp_iot_drone_mesh_non_edge_node_list), current_mesh_non_edge_node_entry, iot_drone_mesh_non_edge_node_list);
+			LIST_INSERT_HEAD(&pdev->dp_idm_neigh_hash[hash],current_mesh_non_edge_node_entry, idm_hash);
+
+			non_edge_node_list_per_edge_node=&current_mesh_non_edge_node_entry->non_edge_node_list_per_edge_node;
+			memcpy(non_edge_node_list_per_edge_node->edge_node,edge_node, MAC_ADDR_LEN);
+			mesh_non_edge_node_info = &non_edge_node_list_per_edge_node->mesh_non_edge_node_info[0];
+			qdf_mem_zero(mesh_non_edge_node_info, sizeof(struct cdp_iot_drone_mesh_non_edge_node_info));
+			if(mesh_non_edge_node_info)
+				dp_add_non_edge_node_per_edge_node(mesh_non_edge_node_info,pdev_id,edge_node,brlan_mac,peer_mac,ap_mac,is_ap,vdev_id,seq_num,soc_hdl);
+		}
+	}
+	qdf_spin_unlock_bh(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+
+	return;
+}
+
+/* dp_add_ast_index_mesh_non_edge_node_list - API to Add the  AST index to the non-edge-node list.
+		@mac_addr -peer mac
+		@brlan_mac -Source mac*/
+void dp_add_ast_index_mesh_non_edge_node_list (struct dp_pdev *pdev,uint16_t ast_idx,
+						uint8_t *mac_addr,uint8_t *brlan_mac,uint16_t ast_hash)
+{
+	struct cdp_iot_drone_mesh_non_edge_node_entry *current_mesh_non_edge_node_entry=NULL;
+	struct cdp_iot_drone_mesh_non_edge_node_list_per_edge_node *non_edge_node_list_per_edge_node;
+	uint8_t i= 0;
+	TAILQ_FOREACH(current_mesh_non_edge_node_entry ,&(pdev->dp_iot_drone_mesh_non_edge_node_list),iot_drone_mesh_non_edge_node_list)
+	{
+		non_edge_node_list_per_edge_node=&current_mesh_non_edge_node_entry->non_edge_node_list_per_edge_node;
+		for (i = 0; i < IOT_DRONE_MESH_NON_EDGE_NODE_MAX_CNT; i++)
+		{
+			if(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].added)
+			{
+				//comparing peer_mac's and  non_edge_node_mac's in the list and updating list with ast index.
+				if((IEEE80211_ADDR_EQ(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].peer_mac,mac_addr))
+							&&(IEEE80211_ADDR_EQ(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].brlan_mac,brlan_mac)))
+				{
+					/*check the ast index value in the list if it is null add the ast index*/
+					if(!(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].ast_idx))
+					{
+						non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].ast_hash=ast_hash;
+						non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].ast_idx=ast_idx;
+						QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+							QDF_TRACE_LEVEL_INFO,"Add NON_EDGE_NODE "QDF_MAC_ADDR_FMT" AST_IDX %d to non_edge_node_list for EDGE-NODE"QDF_MAC_ADDR_FMT"\n"
+								,non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].brlan_mac,ast_idx,non_edge_node_list_per_edge_node->edge_node);
+									break;
+					}
+				}
+				//comparing peer_mac's and  external_client_mac's in the list and updating list with ast index.
+				else if((IEEE80211_ADDR_EQ(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].peer_mac,mac_addr))
+						  &&(IEEE80211_ADDR_EQ(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].external_mac,brlan_mac)))
+				{
+					if(!(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].ext_ast_idx))
+					{
+						non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].ext_ast_hash=ast_hash;
+						non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].ext_ast_idx=ast_idx;
+						QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+							QDF_TRACE_LEVEL_INFO,"Add external_mac %s AST_IDX %d to non_edge_node_list \n"
+								,ether_sprintf(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].external_mac),ast_idx);
+									break;
+					}
+				}
+			}
+		}
+	}
+
+}
+
+/* delete_non_edge_node_ast_entry -API to delete all non edge nodes per edge node if edge node goes down */
+static void delete_non_edge_node_ast_entry(struct dp_soc *soc,uint8_t pdev_id
+				,struct cdp_iot_drone_mesh_non_edge_node_list_per_edge_node *non_edge_node_list_per_edge_node)
+{
+	struct cdp_iot_drone_mesh_non_edge_node_info *mesh_non_edge_node_info = NULL;
+	struct dp_ast_entry *ast_entry = NULL;
+	int i = 0;
+
+	for (i = 0; i < IOT_DRONE_MESH_NON_EDGE_NODE_MAX_CNT; i++) {
+		mesh_non_edge_node_info = &non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i];
+		if(mesh_non_edge_node_info->is_ap && mesh_non_edge_node_info->added) {
+			ast_entry =dp_peer_ast_hash_find_by_ast_index(soc,mesh_non_edge_node_info->brlan_mac,pdev_id,mesh_non_edge_node_info->ast_idx);
+			if (ast_entry && !ast_entry->delete_in_progress) {
+				dp_peer_del_ast(soc, ast_entry);
+					QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+						QDF_TRACE_LEVEL_INFO, "Deleteing non_edge_node %s AST table"
+							,ether_sprintf(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].brlan_mac));
+			}
+		}
+	}
+}
+
+/** dp_delete_mesh_non_edge_node_list_wifi3 ()- API to remove the non-edge-node- entry by
+ *                                  looping through the  non-edge-node list
+ */
+static void dp_delete_mesh_non_edge_node_list_wifi3(struct cdp_soc_t *soc_hdl,
+		uint8_t pdev_id,
+		uint8_t *peer_mac,uint8_t *brlan_mac)
+{
+	struct dp_soc *soc = cdp_soc_t_to_dp_soc(soc_hdl);
+	struct dp_pdev *pdev =
+		dp_get_pdev_from_soc_pdev_id_wifi3(soc, pdev_id);
+	uint8_t index = 0;
+	uint8_t index2 = 0;
+	uint8_t added = 1;
+	uint8_t i= 0;
+	struct dp_ast_entry *ast_entry = NULL;
+	struct cdp_iot_drone_mesh_non_edge_node_entry *current_mesh_non_edge_node_entry=NULL;
+	struct cdp_iot_drone_mesh_non_edge_node_entry *tmp_current_mesh_non_edge_node_entry=NULL;
+	struct cdp_iot_drone_mesh_non_edge_node_list_per_edge_node *non_edge_node_list_per_edge_node;
+
+	qdf_spin_lock_bh(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+	{
+		if(peer_mac)
+		{
+			 TAILQ_FOREACH_SAFE(current_mesh_non_edge_node_entry ,&(pdev->dp_iot_drone_mesh_non_edge_node_list),iot_drone_mesh_non_edge_node_list,tmp_current_mesh_non_edge_node_entry)
+			{
+				index = 0;
+				index2 = 0;
+				added = 1;
+				non_edge_node_list_per_edge_node=&current_mesh_non_edge_node_entry->non_edge_node_list_per_edge_node;
+				if(non_edge_node_list_per_edge_node)
+				{
+					if(IEEE80211_ADDR_EQ(non_edge_node_list_per_edge_node->edge_node,brlan_mac)) {
+						index=1;
+					}
+					else
+					{
+						for (i = 0; i < IOT_DRONE_MESH_NON_EDGE_NODE_MAX_CNT; i++)
+						{
+							if(IEEE80211_ADDR_EQ(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].peer_mac,peer_mac))
+							{
+								if(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].is_ap)
+								{
+									ast_entry  = dp_peer_ast_hash_find_by_ast_index(soc,
+												non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].brlan_mac,
+												non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].pdev_id,
+												non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].ast_idx);
+									if (ast_entry && !ast_entry->delete_in_progress) {
+										dp_peer_del_ast(soc, ast_entry);
+										QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+											QDF_TRACE_LEVEL_INFO, "Deleteing non_edge_node %s AST table"
+												,ether_sprintf(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].brlan_mac));
+										}
+								 	if (!DP_INVALID_MAC(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].external_mac)) {
+										ast_entry  = dp_peer_ast_hash_find_by_ast_index(soc,
+													non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].external_mac,
+													non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].pdev_id,
+													non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].ext_ast_idx);
+										if (ast_entry && !ast_entry->delete_in_progress) {
+											dp_peer_del_ast(soc, ast_entry);
+											QDF_TRACE(QDF_MODULE_ID_IOT_DRONE_MESH,
+												QDF_TRACE_LEVEL_INFO, "DEL EXTERNAL MAC  %s AST table"
+													,ether_sprintf(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].external_mac));
+										}
+									}
+								}
+								qdf_mem_zero(&non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i],sizeof(struct cdp_iot_drone_mesh_non_edge_node_info));
+								index2=1;
+							}
+							if(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].added==1)
+								added=0;
+						}
+					}
+					if((index||(index2==1&&added))){
+					//if deleted non-edge-node is the only one under this edge node delete the edge node info proceed to check if any other edge node contains this non-edge node
+						if(index == 1)
+							delete_non_edge_node_ast_entry(soc,pdev_id,non_edge_node_list_per_edge_node);
+
+						TAILQ_REMOVE(&(pdev->dp_iot_drone_mesh_non_edge_node_list), current_mesh_non_edge_node_entry, iot_drone_mesh_non_edge_node_list);
+						LIST_REMOVE(current_mesh_non_edge_node_entry, idm_hash);
+						qdf_mem_free(current_mesh_non_edge_node_entry);
+					}
+				}
+			}
+		}
+	}
+	qdf_spin_unlock_bh(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+}
+
+static void dp_dump_mesh_non_edge_list_wifi3(struct cdp_soc_t *soc_hdl,uint8_t pdev_id)
+{
+	struct dp_soc *soc = cdp_soc_t_to_dp_soc(soc_hdl);
+	struct dp_pdev *pdev =
+		dp_get_pdev_from_soc_pdev_id_wifi3(soc, pdev_id);
+	struct cdp_iot_drone_mesh_non_edge_node_entry *current_mesh_non_edge_node_entry;
+	struct cdp_iot_drone_mesh_non_edge_node_list_per_edge_node *non_edge_node_list_per_edge_node;
+	struct cdp_iot_drone_mesh_non_edge_node_info  *mesh_non_edge_node_info;
+	uint8_t i=0;
+	qdf_nofl_print("|-------------------------------------------------|\n"
+		       "\t\t  |                  Node details                   |\n"
+		       "\t\t  |-------------------------------------------------|");
+	qdf_spin_lock_bh(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+	{
+		TAILQ_FOREACH(current_mesh_non_edge_node_entry ,&(pdev->dp_iot_drone_mesh_non_edge_node_list),iot_drone_mesh_non_edge_node_list)
+		{
+			non_edge_node_list_per_edge_node=&current_mesh_non_edge_node_entry->non_edge_node_list_per_edge_node;
+			if (non_edge_node_list_per_edge_node) {
+				qdf_nofl_print( " |\tEDGE_NODE: \t|\n"
+						"  \t\t|\tBrlan-mac %s\t|\n",
+						ether_sprintf(non_edge_node_list_per_edge_node->edge_node));
+				for (i = 0; i < IOT_DRONE_MESH_NON_EDGE_NODE_MAX_CNT; i++)
+				{
+					mesh_non_edge_node_info = &non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i];
+					if (mesh_non_edge_node_info && mesh_non_edge_node_info->added == 1)
+					{
+						qdf_nofl_print("|NON_EDGE_NODE_INFO::        |\n"
+								"\t\t\t|\tBrlan-mac::" QDF_MAC_ADDR_FMT" |\n"
+								"\t\t\t|\t PEER_MAC::" QDF_MAC_ADDR_FMT" |\n"
+								"\t\t\t|\t  vdev_id::  %d               |\n"
+								"\t\t\t|\t  pdev_id::  %d               |\n"
+								"\t\t\t|\t  ast_idx::  %d               |\n"
+								"\t\t\t|\t ast_hash::  %d               |\n"
+								"\t\t\t|\t  seq_num::  %d               |\n"
+								"\t\t\t|\texternal_mac::" QDF_MAC_ADDR_FMT" |\n"
+								"\t\t\t|\t  ext_ast_idx::  %d               |\n"
+								"\t\t\t|\t ext_ast_hash::  %d               |\n"
+								"\t\t\t|\tIs_connected_to_ap :%s       |\n",
+								mesh_non_edge_node_info->brlan_mac,
+								mesh_non_edge_node_info->peer_mac,
+								mesh_non_edge_node_info->vdev_id,
+								mesh_non_edge_node_info->pdev_id,
+								mesh_non_edge_node_info->ast_idx,
+								mesh_non_edge_node_info->ast_hash,
+								mesh_non_edge_node_info->seq_num,
+								mesh_non_edge_node_info->external_mac,
+								mesh_non_edge_node_info->ext_ast_idx,
+								mesh_non_edge_node_info->ext_ast_hash,
+								mesh_non_edge_node_info->is_ap ? "YES" : "NO");
+					}
+				}
+				qdf_nofl_print("|------------------------------------------------ |");
+			}
+		}
+	}
+	qdf_spin_unlock_bh(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+}
+
+static void dp_flush_mesh_node_list_wifi3(struct dp_pdev *pdev)
+{
+	struct  cdp_iot_drone_mesh_non_edge_node_entry *current_mesh_non_edge_node_entry=NULL;
+	struct cdp_iot_drone_mesh_non_edge_node_entry *tmp_current_mesh_non_edge_node_entry=NULL;
+	qdf_spin_lock_bh(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+	TAILQ_FOREACH_SAFE(current_mesh_non_edge_node_entry,&(pdev->dp_iot_drone_mesh_non_edge_node_list),iot_drone_mesh_non_edge_node_list ,tmp_current_mesh_non_edge_node_entry)
+	{
+			TAILQ_REMOVE(&(pdev->dp_iot_drone_mesh_non_edge_node_list),current_mesh_non_edge_node_entry, iot_drone_mesh_non_edge_node_list);
+			LIST_REMOVE(current_mesh_non_edge_node_entry, idm_hash);
+			qdf_mem_free(current_mesh_non_edge_node_entry);
+	}
+	qdf_spin_unlock_bh(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+
+}
+#endif
 static int dp_peer_update_ast_wifi3(struct cdp_soc_t *soc_hdl,
 						uint8_t vdev_id,
 						uint8_t *peer_mac,
@@ -6214,9 +7095,15 @@ static void dp_pdev_deinit(struct cdp_pdev *txrx_pdev, int force)
 
 	dp_pdev_flush_pending_vdevs(pdev);
 	dp_tx_desc_flush(pdev, NULL, true);
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+	dp_flush_mesh_node_list_wifi3(pdev);
+#endif
 
 	qdf_spinlock_destroy(&pdev->tx_mutex);
 	qdf_spinlock_destroy(&pdev->vdev_list_lock);
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+	qdf_spinlock_destroy(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+#endif
 
 	dp_monitor_pdev_deinit(pdev);
 
@@ -14798,8 +15685,16 @@ static struct cdp_cmn_ops dp_ops_cmn = {
 #else
 	.txrx_peer_teardown = NULL,
 #endif
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
 	.txrx_peer_add_ast = dp_peer_add_ast_wifi3,
+	.txrx_mesh_non_edge_node_list_add_update=dp_mesh_non_edge_node_list_add_update_wifi3,
+	.txrx_mesh_add_fast_path_swith_node=dp_mesh_add_fast_path_swith_node,
+	.txrx_delete_mesh_non_edge_node_list=dp_delete_mesh_non_edge_node_list_wifi3,
+	.txrx_dump_mesh_non_edge_list=dp_dump_mesh_non_edge_list_wifi3,
+	.get_mesh_edge_node_info=dp_get_mesh_non_edge_node_list_from_edge_node,
+	.add_non_edge_node_external_client=dp_add_non_edge_node_external_client,
 	.txrx_peer_update_ast = dp_peer_update_ast_wifi3,
+#endif
 	.txrx_peer_get_ast_info_by_soc = dp_peer_get_ast_info_by_soc_wifi3,
 	.txrx_peer_get_ast_info_by_pdev =
 		dp_peer_get_ast_info_by_pdevid_wifi3,
@@ -18157,6 +19052,10 @@ static QDF_STATUS dp_pdev_init(struct cdp_soc_t *txrx_soc,
 	qdf_spinlock_create(&pdev->vdev_list_lock);
 	pdev->vdev_count = 0;
 	pdev->is_lro_hash_configured = 0;
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+	TAILQ_INIT(&pdev->dp_iot_drone_mesh_non_edge_node_list);
+	qdf_spinlock_create(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+#endif
 
 	qdf_spinlock_create(&pdev->tx_mutex);
 	pdev->ch_band_lmac_id_mapping[REG_BAND_2G] = DP_MON_INVALID_LMAC_ID;
@@ -18253,6 +19152,9 @@ fail3:
 fail2:
 	qdf_spinlock_destroy(&pdev->tx_mutex);
 	qdf_spinlock_destroy(&pdev->vdev_list_lock);
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+	qdf_spinlock_destroy(&pdev->dp_iot_drone_mesh_neigh_node_lock);
+#endif
 	dp_pdev_srng_deinit(pdev);
 fail1:
 	dp_wdi_event_detach(pdev);
