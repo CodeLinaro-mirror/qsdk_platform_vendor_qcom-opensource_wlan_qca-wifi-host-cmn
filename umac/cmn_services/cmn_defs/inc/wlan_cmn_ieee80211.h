@@ -4687,4 +4687,29 @@ struct csa_offload_params {
 	uint32_t ies_present_flag;
 	struct qdf_mac_addr bssid;
 };
+
+/**
+ * struct channel_entry - Channel Entry indicates
+ *                        Operation Class and Channel Field
+ * @operating_class: operating_class
+ * @channel: channel
+ */
+struct channel_entry {
+	uint8_t operating_class;
+	uint8_t channel;
+} qdf_packed;
+
+/**
+ * struct wlan_ie_channel_usage - Channel Usage IE
+ * @elem_id: Channel Usage IE
+ * @elem_len: Channel Usage IE length
+ * @usage_mode: Usage of the recommended channels
+ * @chan_entry: Variable number of channel entries
+ */
+struct wlan_ie_channel_usage {
+	uint8_t elem_id;
+	uint8_t elem_len;
+	uint8_t usage_mode;
+	struct channel_entry chan_entry[];
+} qdf_packed;
 #endif /* _WLAN_CMN_IEEE80211_DEFS_H_ */
