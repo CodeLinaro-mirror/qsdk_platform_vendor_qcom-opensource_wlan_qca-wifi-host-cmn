@@ -357,6 +357,34 @@ struct cdp_cmn_ops {
 		 uint32_t num);
 
 	uint32_t (*txrx_get_cfg)(struct cdp_soc_t *soc, enum cdp_dp_cfg cfg);
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+	void (*txrx_mesh_non_edge_node_list_add_update)(struct cdp_soc_t *soc_hdl,
+					uint8_t pdev_id,uint8_t *edge_node,
+					uint8_t *brlan_mac,uint8_t *peer_mac,
+					uint8_t *ap_mac,uint8_t is_ap,
+					uint8_t vdev_id,u_int32_t seq_num);
+	void (*txrx_mesh_add_fast_path_swith_node)(struct cdp_soc_t *soc_hdl,
+					uint8_t pdev_id,uint8_t *edge_node,
+					uint8_t *brlan_mac,uint8_t *peer_mac,
+					uint8_t *ap_mac,uint8_t is_ap,
+					u_int8_t vdev_id,void *node);
+
+
+	void (*txrx_delete_mesh_non_edge_node_list)(struct cdp_soc_t *soc_hdl,
+					uint8_t pdev_id,uint8_t *peer_mac,uint8_t *brlan_mac);
+
+	void (*txrx_dump_mesh_non_edge_list)(struct cdp_soc_t *soc_hdl,
+					uint8_t pdev_id);
+
+	void (*get_mesh_edge_node_info)(ol_txrx_soc_handle soc,uint8_t pdev_id,
+					uint8_t *brlan_mac,
+					void *mesh_fast_path_switch_info);
+
+	int (*add_non_edge_node_external_client)(ol_txrx_soc_handle soc,
+					uint8_t pdev_id,uint8_t vdev_id,
+					uint8_t *brlan_mac,uint8_t *external_mac,
+					uint8_t *peer_mac);
+#endif
 
 	/********************************************************************
 	 * Data Interface (B Interface)
@@ -1110,6 +1138,9 @@ struct cdp_mon_ops {
 	QDF_STATUS (*txrx_update_pdev_mon_telemetry_airtime_stats)
 		(struct cdp_soc_t *soc,
 		 uint8_t pdev_id);
+#endif
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+void (*txrx_mesh_node)(u_int8_t *mac);
 #endif
 
 #if defined(WLAN_CFR_ENABLE) && defined(WLAN_ENH_CFR_ENABLE)

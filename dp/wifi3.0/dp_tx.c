@@ -3732,6 +3732,14 @@ qdf_nbuf_t dp_tx_send(struct cdp_soc_t *soc_hdl, uint8_t vdev_id,
 	struct dp_vdev *vdev = NULL;
 	qdf_nbuf_t end_nbuf = NULL;
 	uint8_t xmit_type;
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+	qdf_ether_header_t *eh = NULL;
+	struct dp_pdev *pdev;
+	struct cdp_iot_drone_mesh_non_edge_node_list_per_edge_node *non_edge_node_list_per_edge_node;
+	struct cdp_iot_drone_mesh_non_edge_node_entry *current_mesh_non_edge_node_entry=NULL;
+    uint8_t i= 0;
+	int hash =0;
+#endif
 
 	if (qdf_unlikely(vdev_id >= MAX_VDEV_CNT))
 		return nbuf;
@@ -3743,6 +3751,38 @@ qdf_nbuf_t dp_tx_send(struct cdp_soc_t *soc_hdl, uint8_t vdev_id,
 	 * As in this path vdev memory is already protected with netdev
 	 * tx lock
 	 */
+
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+	vdev = soc->vdev_id_map[vdev_id];
+	if (qdf_unlikely(!vdev))
+		return nbuf;
+	pdev = vdev->pdev;
+//If a node(VIA NODE) receives an action frames from a non-edge node (SOURCE) for two different edge nodes (DESTINATION) with a hop count of 2 and involving different peers , the node must has to contain duplicate entries for the same non-edge node  but associated with different peer MAC addresses.To resolve this refering the non edge node list for correct VDEV ID.
+	if (pdev->iot_mesh_en && vdev->opmode != 1) {
+			eh = (qdf_ether_header_t *)qdf_nbuf_data(nbuf);
+			qdf_spin_lock_bh(&soc->ast_lock);
+			hash = IDM_NEIGH_HASH_DP(eh->ether_shost);
+			current_mesh_non_edge_node_entry = dp_find_idm_neigh(pdev,eh->ether_shost);
+			if(current_mesh_non_edge_node_entry){
+				non_edge_node_list_per_edge_node=&current_mesh_non_edge_node_entry->non_edge_node_list_per_edge_node;
+					for (i = 0; i < IOT_DRONE_MESH_NON_EDGE_NODE_MAX_CNT; i++){
+						if(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].added)
+						{
+							if(IEEE80211_ADDR_EQ(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].brlan_mac,eh->ether_dhost)){
+								vdev_id=non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].vdev_id;
+								break;
+							}
+							else if(IEEE80211_ADDR_EQ(non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].external_mac,eh->ether_dhost)){
+								vdev_id=non_edge_node_list_per_edge_node->mesh_non_edge_node_info[i].vdev_id;
+								break;
+							}
+						}
+
+					}
+			}
+			qdf_spin_unlock_bh(&soc->ast_lock);
+	}
+#endif
 	vdev = soc->vdev_id_map[vdev_id];
 	if (qdf_unlikely(!vdev))
 		return nbuf;

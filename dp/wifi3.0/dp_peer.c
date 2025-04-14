@@ -1311,6 +1311,32 @@ struct dp_ast_entry *dp_peer_ast_hash_find_by_vdevid(struct dp_soc *soc,
 
 	return NULL;
 }
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+struct dp_ast_entry *dp_peer_ast_dup_entry_find_by_vdevid(struct dp_soc *soc,
+				uint8_t *ast_mac_addr,
+				uint8_t vdev_id)
+{
+	union dp_align_mac_addr local_mac_addr_aligned, *mac_addr;
+	uint32_t index;
+	struct dp_ast_entry *ase;
+
+	qdf_mem_copy(&local_mac_addr_aligned.raw[0],
+					ast_mac_addr, QDF_MAC_ADDR_SIZE);
+	mac_addr = &local_mac_addr_aligned;
+
+	index = dp_peer_ast_hash_index(soc, mac_addr);
+	TAILQ_FOREACH(ase, &soc->ast_hash.bins[index], hash_list_elem) {
+		if ((vdev_id == ase->vdev_id) &&
+		    !dp_peer_find_mac_addr_cmp(mac_addr, &ase->mac_addr)) {
+			if (ase->peer_id == HTT_INVALID_PEER) {
+				return ase;
+			}
+		}
+	}
+
+	return NULL;
+}
+#endif
 
 struct dp_ast_entry *dp_peer_ast_hash_find_by_pdevid(struct dp_soc *soc,
 						     uint8_t *ast_mac_addr,
@@ -1599,6 +1625,11 @@ static inline QDF_STATUS dp_peer_map_ast(struct dp_soc *soc,
 	enum cdp_txrx_ast_entry_type peer_type = CDP_TXRX_AST_TYPE_STATIC;
 	void *cookie = NULL;
 	txrx_ast_free_cb cb = NULL;
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+	struct dp_vdev *vdev = peer->vdev;
+	struct dp_pdev *pdev = vdev->pdev;
+#endif
+
 	QDF_STATUS err = QDF_STATUS_SUCCESS;
 
 	if (soc->ast_offload_support)
@@ -1615,6 +1646,14 @@ static inline QDF_STATUS dp_peer_map_ast(struct dp_soc *soc,
 	qdf_spin_lock_bh(&soc->ast_lock);
 
 	ast_entry = dp_peer_ast_hash_find_by_vdevid(soc, mac_addr, vdev_id);
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+       /* Duplicate AST entry is found, so loop through full list and get the
+          correct AST idx */
+	if (pdev->iot_mesh_en &&ast_entry->peer_id != HTT_INVALID_PEER) {
+		ast_entry = dp_peer_ast_dup_entry_find_by_vdevid(soc, mac_addr, vdev_id);
+	}
+#endif
+
 
 	if (is_wds) {
 		/*
@@ -1679,6 +1718,10 @@ static inline QDF_STATUS dp_peer_map_ast(struct dp_soc *soc,
 		ast_entry->peer_id = peer->peer_id;
 		TAILQ_INSERT_TAIL(&peer->ast_entry_list, ast_entry,
 				  ase_list_elem);
+#ifdef IOT_DRONE_MESH_REV_PATH_WITH_FAST_SWITCH
+		/*store the AST Idx to non-edge list */
+		dp_add_ast_index_mesh_non_edge_node_list(pdev,ast_entry->ast_idx,peer->mac_addr.raw,mac_addr,ast_hash);
+#endif
 	}
 
 	if (ast_entry || (peer->vdev && peer->vdev->proxysta_vdev)) {
@@ -1701,6 +1744,7 @@ static inline QDF_STATUS dp_peer_map_ast(struct dp_soc *soc,
 	return err;
 }
 
+qdf_export_symbol(dp_add_ast_index_mesh_non_edge_node_list);
 void dp_peer_free_hmwds_cb(struct cdp_ctrl_objmgr_psoc *ctrl_psoc,
 			   struct cdp_soc *dp_soc,
 			   void *cookie,
@@ -1793,11 +1837,13 @@ QDF_STATUS dp_peer_add_ast(struct dp_soc *soc,
 	if (soc->ast_override_support) {
 		ast_entry = dp_peer_ast_hash_find_by_pdevid(soc, mac_addr,
 							    pdev->pdev_id);
-		if (ast_entry) {
-			qdf_spin_unlock_bh(&soc->ast_lock);
-			return QDF_STATUS_E_ALREADY;
+		if(!pdev->iot_mesh_en)
+		{
+			if (ast_entry) {
+				qdf_spin_unlock_bh(&soc->ast_lock);
+				return QDF_STATUS_E_ALREADY;
+			}
 		}
-
 		if (is_peer_found) {
 			/* During WDS to static roaming, peer is added
 			 * to the list before static AST entry create.
@@ -1997,6 +2043,7 @@ void dp_peer_unlink_ast_entry(struct dp_soc *soc,
 			      struct dp_ast_entry *ast_entry,
 			      struct dp_peer *peer)
 {
+	struct dp_pdev *pdev=peer->vdev->pdev;
 	if (!peer) {
 		dp_info_rl("NULL peer");
 		return;
@@ -2013,7 +2060,10 @@ void dp_peer_unlink_ast_entry(struct dp_soc *soc,
 	 * after soc->ast_lock is taken
 	 */
 
-	qdf_assert_always(ast_entry->peer_id == peer->peer_id);
+	if (pdev->iot_mesh_en)
+			qdf_assert_always(ast_entry->peer_id != HTT_INVALID_PEER);
+	else
+			qdf_assert_always(ast_entry->peer_id == peer->peer_id);
 	TAILQ_REMOVE(&peer->ast_entry_list, ast_entry, ase_list_elem);
 
 	if (ast_entry == peer->self_ast_entry)
