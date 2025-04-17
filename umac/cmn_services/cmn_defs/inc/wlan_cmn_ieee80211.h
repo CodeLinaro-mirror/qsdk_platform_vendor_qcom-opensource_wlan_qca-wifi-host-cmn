@@ -2583,6 +2583,12 @@ enum wlan_ml_bv_cinfo_emlcap_transtimeout {
 /* Recommended Max Simultaneous Links */
 #define WLAN_ML_BV_CINFO_EXTMLDCAPINFO_RECOM_MAX_SIMULT_LINKS_IDX        1
 #define WLAN_ML_BV_CINFO_EXTMLDCAPINFO_RECOM_MAX_SIMULT_LINKS_BITS       4
+/* NSTR Status Update Support */
+#define WLAN_ML_BV_CINFO_EXTMLDCAPINFO_NSTR_STATUS_UPDATE_IDX            5
+#define WLAN_ML_BV_CINFO_EXTMLDCAPINFO_NSTR_STATUS_UPDATE_BITS           1
+/* EMLSR Enablement on One Link Support */
+#define WLAN_ML_BV_CINFO_EXTMLDCAPINFO_EMLSR_ON_ONE_LINK_SUPPORT_IDX     6
+#define WLAN_ML_BV_CINFO_EXTMLDCAPINFO_EMLSR_ON_ONE_LINK_SUPPORT_BITS    1
 
 /* Max value in octets of Common Info Length subfield of Common Info field in
  * Basic variant Multi-Link element
