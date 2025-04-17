@@ -1168,6 +1168,8 @@ static QDF_STATUS extract_twt_cap_service_ready_ext2_tlv(
 
 	var->twt_ack_support_cap = WMI_GET_BITS(twt_caps->twt_capability_bitmap,
 						0, 1);
+	var->twt_flexi_support_cap = WMI_GET_BITS(twt_caps->twt_capability_bitmap,
+						1, 1);
 
 	return QDF_STATUS_SUCCESS;
 }
@@ -2283,6 +2285,8 @@ static QDF_STATUS extract_twt_cap_service_ready_ext2_tlv(
 
 	var->twt_ack_support_cap = WMI_GET_BITS(twt_caps->twt_capability_bitmap,
 						0, 1);
+	var->twt_flexi_support_cap = WMI_GET_BITS(twt_caps->twt_capability_bitmap,
+						1, 1);
 
 	return QDF_STATUS_SUCCESS;
 }
