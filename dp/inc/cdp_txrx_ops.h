@@ -381,7 +381,7 @@ struct cdp_cmn_ops {
 					void *mesh_fast_path_switch_info);
 
 	int (*add_non_edge_node_external_client)(ol_txrx_soc_handle soc,
-					uint8_t pdev_id,uint8_t vdev_id,
+					uint8_t pdev_id,
 					uint8_t *brlan_mac,uint8_t *external_mac,
 					uint8_t *peer_mac);
 #endif

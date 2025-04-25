@@ -1744,7 +1744,6 @@ static inline QDF_STATUS dp_peer_map_ast(struct dp_soc *soc,
 	return err;
 }
 
-qdf_export_symbol(dp_add_ast_index_mesh_non_edge_node_list);
 void dp_peer_free_hmwds_cb(struct cdp_ctrl_objmgr_psoc *ctrl_psoc,
 			   struct cdp_soc *dp_soc,
 			   void *cookie,

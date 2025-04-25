@@ -836,7 +836,7 @@ static inline void cdp_get_mesh_edge_node_info(ol_txrx_soc_handle soc,
 }
 
 static inline int cdp_wlan_add_non_edge_node_external_client(ol_txrx_soc_handle soc,
-							uint8_t pdev_id,uint8_t vdev_id,uint8_t *node_mac,
+							uint8_t pdev_id,uint8_t *node_mac,
 							uint8_t *client_mac,uint8_t *peer_mac)
 {
 	if (!soc || !soc->ops) {
@@ -846,7 +846,7 @@ static inline int cdp_wlan_add_non_edge_node_external_client(ol_txrx_soc_handle 
 	if (!soc->ops->cmn_drv_ops || !soc->ops->cmn_drv_ops->add_non_edge_node_external_client)
 		return 0;
 	return soc->ops->cmn_drv_ops->add_non_edge_node_external_client(soc,pdev_id,
-										vdev_id,node_mac,client_mac,peer_mac);
+										         node_mac,client_mac,peer_mac);
 
 }
 #endif

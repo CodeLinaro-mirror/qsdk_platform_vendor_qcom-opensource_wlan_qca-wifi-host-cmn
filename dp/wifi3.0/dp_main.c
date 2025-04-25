@@ -895,7 +895,7 @@ static QDF_STATUS dp_peer_ast_delete_or_update_by_ast_entry (struct cdp_soc_t *s
 
 //dp_add_non_edge_node_external_client - API to Add external client info to non-edge-node list and ast table.
 static int dp_add_non_edge_node_external_client(struct cdp_soc_t *soc_hdl,
-				uint8_t pdev_id,uint8_t vdev_id,uint8_t *brlan_mac,
+				uint8_t pdev_id,uint8_t *brlan_mac,
 				uint8_t *external_mac, uint8_t *peer_mac)
 {
 	int i=0,status;
@@ -927,7 +927,7 @@ static int dp_add_non_edge_node_external_client(struct cdp_soc_t *soc_hdl,
 						flag=1;
 						if( mesh_non_edge_node_info->is_ap && (!mesh_non_edge_node_info->ext_ast_idx) ){
 							status = dp_peer_add_ast_wifi3(soc_hdl,
-											vdev_id, mesh_non_edge_node_info->peer_mac,
+											mesh_non_edge_node_info->vdev_id, mesh_non_edge_node_info->peer_mac,
 											mesh_non_edge_node_info->external_mac, CDP_TXRX_AST_TYPE_WDS,
 											IEEE80211_NODE_F_WDS_HM);
 							if (status != 0) {
@@ -1079,7 +1079,7 @@ static void dp_mesh_add_fast_path_swith_node(struct cdp_soc_t *soc_hdl,
 					if(is_ap)
 					{
 						if((!mesh_non_edge_node_info->seq_num) || (!mesh_non_edge_node_info->is_ap))  {
-							dp_fill_non_edge_node_info(mesh_non_edge_node_info,is_ap,mesh_fast_path_switch_info[i].seq_num,vdev_id,pdev_id,brlan_mac,ap_mac,peer_mac);
+							dp_fill_non_edge_node_info(mesh_non_edge_node_info,is_ap,mesh_fast_path_switch_info[i].seq_num,vdev_id,pdev_id,mesh_fast_path_switch_info[i].non_edge_node,ap_mac,peer_mac);
 
 							status = dp_peer_add_ast_wifi3(soc_hdl,
 										vdev_id, mesh_non_edge_node_info->peer_mac,
@@ -1464,6 +1464,7 @@ void dp_add_ast_index_mesh_non_edge_node_list (struct dp_pdev *pdev,uint16_t ast
 	}
 
 }
+qdf_export_symbol(dp_add_ast_index_mesh_non_edge_node_list);
 
 /* delete_non_edge_node_ast_entry -API to delete all non edge nodes per edge node if edge node goes down */
 static void delete_non_edge_node_ast_entry(struct dp_soc *soc,uint8_t pdev_id
