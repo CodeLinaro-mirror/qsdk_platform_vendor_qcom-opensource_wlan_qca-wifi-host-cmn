@@ -263,7 +263,7 @@ void scm_add_all_valid_6g_channels(struct wlan_objmgr_pdev *pdev,
 				   uint8_t *num_scan_ch,
 				   bool is_colocated_6ghz_scan_enabled)
 {
-	uint8_t i, j;
+	uint16_t i, j;
 	enum channel_enum freq_idx;
 	struct regulatory_channel *cur_chan_list;
 	bool found;

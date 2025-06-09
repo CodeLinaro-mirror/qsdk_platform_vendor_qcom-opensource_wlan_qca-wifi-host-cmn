@@ -4524,7 +4524,7 @@ QDF_STATUS reg_get_channel_list_with_power_for_freq(struct wlan_objmgr_pdev
 						    *pdev,
 						    struct channel_power
 						    *ch_list,
-						    uint8_t *num_chan)
+						    uint16_t *num_chan)
 {
 	int i, count;
 	struct regulatory_channel *reg_channels;
