@@ -441,10 +441,12 @@ struct wmi_twt_add_dialog_complete_event_param {
 /**
  * struct wmi_twt_cap_bitmap_params - TWT capabilities bitmap
  * @twt_ack_support_cap: TWT ACK supported
+ * @twt_flexi_support_cap: flexi TWT supported
  *
  */
 struct wmi_twt_cap_bitmap_params {
-	uint32_t twt_ack_support_cap:1;
+	uint32_t twt_ack_support_cap:1,
+		twt_flexi_support_cap:1;
 };
 
 /**
