@@ -3516,6 +3516,15 @@ dp_tx_stats_update(struct dp_pdev *pdev, struct dp_peer *peer,
 	if (!ppdu->fixed_rate_used)
 		dp_tx_rate_stats_update(peer, ppdu);
 
+	if (ppdu->tid < CDP_DATA_TID_MAX) {
+		DP_STATS_INC(mon_peer, tx.mpdu_success_tid[ppdu->tid],
+			     num_mpdu);
+		DP_STATS_INC(mon_peer, tx.mpdu_retries_tid[ppdu->tid],
+			     mpdu_failed);
+		DP_STATS_INC(mon_peer, tx.mpdu_dropped_tid[ppdu->tid],
+			     (mpdu_tried - num_mpdu));
+	}
+
 	dp_pdev_telemetry_stats_update(pdev, ppdu);
 
 	dp_pdev_update_erp_tx_stats(pdev, ppdu);
@@ -4898,6 +4907,14 @@ dp_tx_ctrl_stats_update(struct dp_pdev *pdev, struct dp_peer *peer,
 			      tx.rts_success, 1, user->rts_success);
 		DP_STATS_INCC(mon_peer,
 			      tx.rts_failure, 1, user->rts_failure);
+		if (user->tid < CDP_DATA_TID_MAX) {
+			DP_STATS_INCC(mon_peer,
+				      tx.rts_success_tid[user->tid], 1,
+				      user->rts_success);
+			DP_STATS_INCC(mon_peer,
+				      tx.rts_failure_tid[user->tid], 1,
+				      user->rts_failure);
+		}
 	}
 	fc = user->frame_ctrl;
 	if ((qdf_cpu_to_le16(fc) & QDF_IEEE80211_FC0_TYPE_MASK) ==

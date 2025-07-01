@@ -2472,6 +2472,20 @@ void dp_update_vdev_stats_on_peer_unmap(struct dp_vdev *vdev,
 		_tgtobj->tx.rts_failure = _srcobj->tx.rts_failure; \
 		_tgtobj->tx.bar_cnt = _srcobj->tx.bar_cnt; \
 		_tgtobj->tx.ndpa_cnt = _srcobj->tx.ndpa_cnt; \
+		for (i = 0; i < CDP_DATA_TID_MAX; i++) { \
+			_tgtobj->tx.mpdu_success_tid[i] = \
+				_srcobj->tx.mpdu_success_tid[i]; \
+			_tgtobj->tx.mpdu_retries_tid[i] = \
+				_srcobj->tx.mpdu_retries_tid[i]; \
+			_tgtobj->tx.mpdu_dropped_tid[i] = \
+				_srcobj->tx.mpdu_dropped_tid[i]; \
+		} \
+		for (i = 0; i < CDP_DATA_TID_MAX; i++) { \
+			_tgtobj->tx.rts_success_tid[i] = \
+				_srcobj->tx.rts_success_tid[i]; \
+			_tgtobj->tx.rts_failure_tid[i] = \
+				_srcobj->tx.rts_failure_tid[i]; \
+		} \
 		for (pream_type = 0; pream_type < DOT11_MAX; pream_type++) { \
 			for (i = 0; i < MAX_MCS; i++) \
 				_tgtobj->tx.pkt_type[pream_type].mcs_count[i] += \

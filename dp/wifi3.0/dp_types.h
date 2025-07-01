@@ -5257,6 +5257,11 @@ struct dp_peer_extd_tx_stats {
 	int32_t rssi_chain[CDP_RSSI_CHAIN_LEN];
 	uint64_t wme_ac_type_bytes[WME_AC_MAX];
 	uint64_t tx_ppdu_duration;
+	uint32_t mpdu_success_tid[CDP_DATA_TID_MAX];
+	uint32_t mpdu_retries_tid[CDP_DATA_TID_MAX];
+	uint32_t mpdu_dropped_tid[CDP_DATA_TID_MAX];
+	uint32_t rts_success_tid[CDP_DATA_TID_MAX];
+	uint32_t rts_failure_tid[CDP_DATA_TID_MAX];
 };
 
 /**
