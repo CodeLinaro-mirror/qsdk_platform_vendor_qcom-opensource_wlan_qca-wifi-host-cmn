@@ -347,6 +347,7 @@ struct wlan_channel {
  * @mlo_external_sae_auth: MLO external SAE auth
  * @wlan_vdev_mlo_lock: lock to protect the set/clear of
  * WLAN_VDEV_FEXT2_MLO feature flag in vdev MLME
+ * @rsno_gen_supported: RSNO generation supported for connection
  */
 struct wlan_objmgr_vdev_mlme {
 	enum QDF_OPMODE vdev_opmode;
@@ -372,6 +373,7 @@ struct wlan_objmgr_vdev_mlme {
 	qdf_mutex_t wlan_vdev_mlo_lock;
 #endif
 #endif
+	uint8_t rsno_gen_supported;
 };
 
 /**
@@ -769,6 +771,37 @@ static inline enum QDF_OPMODE wlan_vdev_mlme_get_opmode(
 					struct wlan_objmgr_vdev *vdev)
 {
 	return vdev->vdev_mlme.vdev_opmode;
+}
+
+/**
+ * wlan_vdev_set_rsno_gen_supported() - set RSNO generation supported for
+ * connection
+ * @vdev: VDEV object
+ * @val: RSNO generation
+ *
+ * API to set RSNO generation supported for connection
+ *
+ * Return: void
+ */
+static inline void
+wlan_vdev_set_rsno_gen_supported(struct wlan_objmgr_vdev *vdev, uint8_t val)
+{
+	vdev->vdev_mlme.rsno_gen_supported = val;
+}
+
+/**
+ * wlan_vdev_get_rsno_gen_supported() - get RSNO generation supported for
+ * connection
+ * @vdev: VDEV object
+ *
+ * API to get RSNO generation supported for connection
+ *
+ * Return: RSNO generation supported for connection
+ */
+static inline uint8_t
+wlan_vdev_get_rsno_gen_supported(struct wlan_objmgr_vdev *vdev)
+{
+	return vdev->vdev_mlme.rsno_gen_supported;
 }
 
 /**

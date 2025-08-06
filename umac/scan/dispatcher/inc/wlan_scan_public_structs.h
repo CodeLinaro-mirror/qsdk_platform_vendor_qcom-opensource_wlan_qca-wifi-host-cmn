@@ -731,6 +731,7 @@ enum dot11_mode_filter {
  * @ccx_validate_bss: Function pointer to custom bssid filter
  * @ccx_validate_bss_arg: Function argument to custom bssid filter
  * @band_bitmap: Allowed band bit map, BIT0: 2G, BIT1: 5G, BIT2: 6G
+ * @mrsno_gen: MRSNO generation supported
  */
 struct scan_filter {
 	uint8_t enable_adaptive_11r:1,
@@ -768,6 +769,7 @@ struct scan_filter {
 #ifdef WLAN_FEATURE_11BE_MLO
 	uint32_t band_bitmap;
 #endif
+	uint8_t mrsno_gen;
 };
 
 /**

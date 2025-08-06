@@ -1199,9 +1199,8 @@ QDF_STATUS __scm_handle_bcn_probe(struct scan_bcn_probe_event *bcn)
 			continue;
 		}
 		if (util_scan_entry_rsn(scan_entry)) {
-			status = wlan_crypto_rsnie_check(
-					&sec_params,
-					util_scan_entry_rsn(scan_entry));
+			status = util_scan_is_valid_rsn_present(scan_entry,
+								&sec_params);
 			if (QDF_IS_STATUS_ERROR(status) &&
 			    !scm_is_p2p_wildcard_ssid(scan_entry)) {
 				scm_nofl_debug("Drop frame from invalid RSN IE AP"
@@ -1227,8 +1226,8 @@ QDF_STATUS __scm_handle_bcn_probe(struct scan_bcn_probe_event *bcn)
 				qdf_mem_free(scan_node);
 				continue;
 			}
-			status = wlan_crypto_rsnie_check(&sec_params,
-					util_scan_entry_rsn(scan_entry));
+			status = util_scan_is_valid_rsn_present(scan_entry,
+								&sec_params);
 			if (QDF_IS_STATUS_ERROR(status)) {
 				scm_info_rl(
 					"Drop frame from 6GHz AP "

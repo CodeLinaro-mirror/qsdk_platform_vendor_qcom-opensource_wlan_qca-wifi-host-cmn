@@ -37,6 +37,7 @@
 #endif
 #include "wlan_psoc_mlme_api.h"
 #include "reg_services_public_struct.h"
+#include "wlan_crypto_global_api.h"
 
 #define MAX_IE_LEN 1024
 #define SHORT_SSID_LEN 4
@@ -3924,3 +3925,88 @@ util_scan_entry_single_pmk(struct wlan_objmgr_psoc *psoc,
 	return false;
 }
 #endif
+
+uint8_t*
+util_scan_entry_rsn_by_gen(struct scan_cache_entry *scan_entry,
+			   uint8_t rsno_gen)
+{
+	if (!scan_entry)
+		return NULL;
+
+	if (rsno_gen == RSN_LEGACY)
+		return util_scan_entry_rsn(scan_entry);
+	if (rsno_gen == RSNO_GEN_WIFI7)
+		return util_scan_entry_wifi7_rsno(scan_entry);
+	if (rsno_gen == RSNO_GEN_WIFI6)
+		return util_scan_entry_wifi6_rsno(scan_entry);
+
+	return NULL;
+}
+
+uint8_t*
+util_scan_entry_rsnxe_by_gen(struct scan_cache_entry *scan_entry,
+			     uint8_t rsno_gen)
+{
+	if (!scan_entry)
+		return NULL;
+
+	if (rsno_gen == RSN_LEGACY)
+		return scan_entry->ie_list.rsnxe;
+
+	return util_scan_entry_rsnxo(scan_entry);
+}
+
+uint8_t
+util_get_rsnxe_len_by_gen(struct scan_cache_entry *scan_entry,
+			  uint8_t rsno_gen)
+{
+	if (!scan_entry)
+		return 0;
+
+	if (rsno_gen == RSN_LEGACY) {
+		if (scan_entry->ie_list.rsnxe)
+			return scan_entry->ie_list.rsnxe[1];
+		return 0;
+	}
+
+	if (util_scan_entry_rsnxo(scan_entry))
+		return scan_entry->ie_list.rsnxo[1] - 4;
+
+	return 0;
+}
+
+	QDF_STATUS
+util_scan_is_valid_rsn_present(struct scan_cache_entry *entry,
+			       struct wlan_crypto_params *params)
+{
+	uint8_t *rsn_ie = NULL;
+	QDF_STATUS status = QDF_STATUS_E_INVAL;
+
+	/*
+	 * Atleast one RSN(O) element must have a valid AKM/cipher.
+	 * Otherwise the beacon is invalid.
+	 */
+
+	rsn_ie = util_scan_entry_rsn(entry);
+	if (rsn_ie) {
+		status = wlan_crypto_rsnie_check(params, rsn_ie);
+		if (QDF_IS_STATUS_SUCCESS(status))
+			return status;
+	}
+
+	rsn_ie = util_scan_entry_wifi6_rsno(entry);
+	if (rsn_ie) {
+		status = wlan_crypto_rsnie_check(params, rsn_ie);
+		if (QDF_IS_STATUS_SUCCESS(status))
+			return status;
+	}
+
+	rsn_ie = util_scan_entry_wifi7_rsno(entry);
+	if (rsn_ie) {
+		status = wlan_crypto_rsnie_check(params, rsn_ie);
+		if (QDF_IS_STATUS_SUCCESS(status))
+			return status;
+	}
+
+	return QDF_STATUS_E_INVAL;
+}
