@@ -515,13 +515,14 @@ typedef bool (*qdf_irqlocked_func_t)(void *);
  * @QDF_MODULE_ID_SAWF: SAWF module ID
  * @QDF_MODULE_ID_EPCS: EPCS module ID
  * @QDF_MODULE_ID_LL_SAP: LL SAP module ID
- * @QDF_MODULE_ID_ANY: anything
  * @QDF_MODULE_ID_COHOSTED_BSS : Co-hosted BSS module ID
  * @QDF_MODULE_ID_TELEMETRY_AGENT: Telemetry Agent Module ID
  * @QDF_MODULE_ID_RF_PATH_SWITCH: RF path switch Module ID
  * @QDF_MODULE_ID_MGMT_RX_SRNG: MGMR RX over SRNG Module ID
  * @QDF_MODULE_ID_MLRECFG: MLO Reconfiguration
  * @QDF_MODULE_ID_IQ_INF : IQ Data Inferencing
+ * @QDF_MODULE_ID_QOS : QOS DAR module ID
+ * @QDF_MODULE_ID_ANY: anything
  * @QDF_MODULE_ID_MAX: Max place holder module ID
  *
  * New module ID needs to be added in qdf trace along with this enum.
@@ -696,6 +697,7 @@ typedef enum {
 	QDF_MODULE_ID_MGMT_RX_SRNG,
 	QDF_MODULE_ID_MLRECFG,
 	QDF_MODULE_ID_IQ_INF = 167,
+	QDF_MODULE_ID_QOS,
 	QDF_MODULE_ID_ANY,
 	QDF_MODULE_ID_MAX,
 } QDF_MODULE_ID;

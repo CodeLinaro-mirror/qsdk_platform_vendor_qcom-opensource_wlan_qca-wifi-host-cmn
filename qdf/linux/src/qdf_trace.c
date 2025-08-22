@@ -3393,6 +3393,7 @@ struct category_name_info g_qdf_category_name[MAX_SUPPORTED_CATEGORY] = {
 	[QDF_MODULE_ID_MGMT_RX_SRNG] = {"MGMT_RX_SRNG"},
 	[QDF_MODULE_ID_MLRECFG] = {"MLRECFG"},
 	[QDF_MODULE_ID_IQ_INF] = {"IQ_DATA_INFERENCING"},
+	[QDF_MODULE_ID_QOS] = {"QOS"},
 	[QDF_MODULE_ID_ANY] = {"ANY"},
 };
 qdf_export_symbol(g_qdf_category_name);
@@ -3974,6 +3975,7 @@ static void set_default_trace_levels(struct category_info *cinfo)
 		[QDF_MODULE_ID_MGMT_RX_SRNG] = QDF_TRACE_LEVEL_INFO,
 		[QDF_MODULE_ID_MLRECFG] = QDF_TRACE_LEVEL_ERROR,
 		[QDF_MODULE_ID_IQ_INF] = QDF_TRACE_LEVEL_ERROR,
+		[QDF_MODULE_ID_QOS] = QDF_TRACE_LEVEL_DEBUG,
 		[QDF_MODULE_ID_ANY] = QDF_TRACE_LEVEL_INFO,
 	};
 
