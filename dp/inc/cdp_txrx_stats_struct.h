@@ -43,6 +43,9 @@
 #define TXRX_STATS_LEVEL TXRX_STATS_LEVEL_BASIC
 #endif
 
+#define CDP_DATA_TID_MAX 8
+#define CDP_DATA_NON_QOS_TID 16
+
 #define CDP_MU_MAX_USERS 37
 #define CDP_MU_MAX_MIMO_USERS 8
 /* 1 additional MCS is for invalid values */
@@ -1932,6 +1935,9 @@ struct cdp_tx_stats {
 	uint32_t tx_ppdus;
 	uint32_t tx_mpdus_success;
 	uint32_t tx_mpdus_tried;
+	uint32_t mpdu_success_tid[CDP_DATA_TID_MAX];
+	uint32_t mpdu_retries_tid[CDP_DATA_TID_MAX];
+	uint32_t mpdu_dropped_tid[CDP_DATA_TID_MAX];
 
 	struct cdp_tx_pkt_info transmit_type[MAX_TRANSMIT_TYPES];
 	uint32_t mu_group_id[MAX_MU_GROUP_ID];
@@ -1959,6 +1965,8 @@ struct cdp_tx_stats {
 	uint32_t per;
 	uint32_t rts_success;
 	uint32_t rts_failure;
+	uint32_t rts_success_tid[CDP_DATA_TID_MAX];
+	uint32_t rts_failure_tid[CDP_DATA_TID_MAX];
 	uint32_t bar_cnt;
 	uint32_t ndpa_cnt;
 	uint32_t inval_link_id_pkt_cnt;
