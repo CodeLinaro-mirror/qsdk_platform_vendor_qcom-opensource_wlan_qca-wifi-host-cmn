@@ -2244,3 +2244,79 @@ void wlan_minidump_remove(void *start_addr, const size_t size,
 		qdf_minidump_remove(start_addr, size, name);
 }
 qdf_export_symbol(wlan_minidump_remove);
+
+const uint8_t *wlan_get_rsn_data_from_ie_ptr(const uint8_t *ie_ptr,
+					     int ie_len)
+{
+	const uint8_t *rsn_ie;
+
+	/*
+	 * Order of precedence between RSN and MRSNO IEs:
+	 * Wifi7 MRSNO IE > Wifi6 MRSNO IE > Legacy RSN IE
+	 *
+	 * Note: Wifi-6 RSNO should not be used for ML connections.
+	 */
+
+	rsn_ie = wlan_get_vendor_ie_ptr_from_oui(RSNO_OUI_WIFI7_RSN,
+						 RSNO_OUI_SIZE,
+						 ie_ptr, ie_len);
+	if (rsn_ie && rsn_ie[1] > RSNO_OUI_SIZE)
+		return rsn_ie;
+
+	rsn_ie = wlan_get_vendor_ie_ptr_from_oui(RSNO_OUI_WIFI6_RSN,
+						 RSNO_OUI_SIZE,
+						 ie_ptr, ie_len);
+	if (rsn_ie && rsn_ie[1] > RSNO_OUI_SIZE)
+		return rsn_ie;
+
+	rsn_ie = wlan_get_ie_ptr_from_eid(WLAN_ELEMID_RSN, ie_ptr, ie_len);
+	if (rsn_ie)
+		return rsn_ie;
+
+	return NULL;
+}
+
+const uint8_t *wlan_get_rsnxe_data_from_ie_ptr(const uint8_t *ie_ptr,
+					       int ie_len)
+{
+	const uint8_t *rsnx_ie;
+	const uint8_t rsno_gen = wlan_is_rsn_override_present(ie_ptr, ie_len);
+
+	/* RSNX override IE is valid only if there is a RSN override IE */
+	rsnx_ie = wlan_get_vendor_ie_ptr_from_oui(RSNO_OUI_RSNXE, RSNO_OUI_SIZE,
+						  ie_ptr, ie_len);
+	if (rsnx_ie && rsno_gen)
+		return rsnx_ie;
+
+	rsnx_ie = wlan_get_ie_ptr_from_eid(WLAN_ELEMID_RSNXE, ie_ptr, ie_len);
+	if (rsnx_ie)
+		return rsnx_ie;
+
+	return NULL;
+}
+
+const uint8_t wlan_is_rsn_override_present(const uint8_t *ie, int len)
+{
+	const uint8_t *rsno = NULL;
+
+	if (!ie || len <= RSNO_OUI_SIZE)
+		return 0;
+
+	rsno = wlan_get_vendor_ie_ptr_from_oui(RSNO_OUI_WIFI7_RSN,
+					       RSNO_OUI_SIZE, ie, len);
+	if (rsno)
+		return RSNO_GEN_WIFI7;
+
+	rsno = wlan_get_vendor_ie_ptr_from_oui(RSNO_OUI_WIFI6_RSN,
+					       RSNO_OUI_SIZE, ie, len);
+	if (rsno)
+		return RSNO_GEN_WIFI6;
+
+	return 0;
+}
+
+const uint8_t *wlan_get_rsn_sel_ie_from_ie_ptr(const uint8_t *ie, int len)
+{
+	return wlan_get_vendor_ie_ptr_from_oui(RSNO_OUI_SELECTION,
+					       RSNO_OUI_SIZE, ie, len);
+}
