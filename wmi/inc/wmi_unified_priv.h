@@ -3570,6 +3570,25 @@ QDF_STATUS (*send_sap_suspend_cmd)(wmi_unified_t wmi_handle,
 #ifdef WLAN_DP_FEATURE_STC
 QDF_STATUS (*send_opm_stats_cmd)(wmi_unified_t wmi_handle, uint8_t pdev_id);
 #endif
+
+#ifdef WLAN_FEATURE_VBSS
+QDF_STATUS
+(*vbss_trigger_move_sta_send)(
+			wmi_unified_t wmi_handle,
+			struct win_host_vbss_sta_context *vbss_sta_context);
+
+QDF_STATUS
+(*vbss_set_sta_context_send)(
+			wmi_unified_t wmi_handle,
+			struct win_host_vbss_sta_context *vbss_sta_context);
+
+QDF_STATUS
+(*extract_vbss_sta_context)(
+			wmi_unified_t wmi_handle,
+			void *evt_buf,
+			struct win_host_vbss_sta_context *vbss_sta_context);
+#endif /* WLAN_FEATURE_VBSS */
+
 };
 
 /* Forward declaration for psoc*/
