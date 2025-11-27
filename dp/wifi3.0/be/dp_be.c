@@ -3632,6 +3632,9 @@ uint32_t dp_vdev_get_tx_gsn_be(struct dp_vdev *vdev)
 {
 	struct dp_vdev_be *be_vdev = dp_get_be_vdev_from_dp_vdev(vdev);
 
+	if (!be_vdev || !be_vdev->mlo_dev_ctxt)
+		return 0;
+
 	return qdf_atomic_read(&be_vdev->mlo_dev_ctxt->seq_num);
 }
 
@@ -3639,6 +3642,9 @@ static inline
 void dp_vdev_set_tx_gsn_be(struct dp_vdev *vdev, uint32_t gsn)
 {
 	struct dp_vdev_be *be_vdev = dp_get_be_vdev_from_dp_vdev(vdev);
+
+	if (!be_vdev || !be_vdev->mlo_dev_ctxt)
+		return;
 
 	qdf_atomic_set(&be_vdev->mlo_dev_ctxt->seq_num,
 		       gsn >= MAX_GSN_NUM ? 0 : gsn);
